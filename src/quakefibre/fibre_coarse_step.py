@@ -58,14 +58,24 @@ class FibreCoarseStep(Fibre):
         """
         Initialise random scramblers between fibre steps that perform a frequency-invariant scrambling of the state of polarisation.
         """
-        random_vectors = np.random.default_rng().normal(
-           size = (self.step_path.edge_count, self.realisation_count, 4)
-        ) # Initialise [cos(theta), a * sin(theta)], Czegledi et al. (2016): Polarization Drift Channel Model for Coherent Fibre-Optic Systems
-        random_vectors /= np.linalg.norm(random_vectors, axis = -1)[..., None]
+        # random_vectors = np.random.default_rng().normal(
+        #    size = (self.step_path.edge_count, self.realisation_count, 4)
+        # ) # Initialise [cos(theta), a * sin(theta)], Czegledi et al. (2016): Polarization Drift Channel Model for Coherent Fibre-Optic Systems
+        # random_vectors /= np.linalg.norm(random_vectors, axis = -1)[..., None]
 
-        rotation_angles   = np.arccos(random_vectors[..., 0])
-        rotation_axes     = random_vectors[..., 1:] / np.sin(rotation_angles)[..., None]
-        self.scramblers   = sp.linalg.expm(-1j * rotation_angles[:, :, None, None] * np.einsum('sra,apq->srpq', rotation_axes, PAULI_VECTOR))
+        # rotation_angles   = np.arccos(random_vectors[..., 0])
+        # rotation_axes     = random_vectors[..., 1:] / np.sin(rotation_angles)[..., None]
+        # self.scramblers   = sp.linalg.expm(-1j * rotation_angles[:, :, None, None] * np.einsum('sra,apq->srpq', rotation_axes, PAULI_VECTOR))
+        self.major_axis = np.random.default_rng().uniform(
+            low = -np.pi / 2,
+            high = np.pi / 2,
+            size = (self.step_path.edge_count, self.realisation_count)
+        )
+        self.differential_phase_shifts = np.random.default_rng().uniform(
+            low = -np.pi / 2,
+            high = np.pi / 2,
+            size = (self.step_path.edge_count, self.realisation_count)
+        )
 
     @override
     def propagate(self, signal: Signal, transmission_start_times: (float, np.ndarray) = 0, perturbations: (Perturbation, list) = [], step_start: int = None, step_stop: int = None) -> Signal:
@@ -73,7 +83,7 @@ class FibreCoarseStep(Fibre):
         Master function both for propagating a signal or building a Jones transfer matrix
         """
         assert len(perturbations) == 0, f"Perturbations not yet implemented in the coarse-step fibre model"
-        assert self.chromatic_dispersion == 0, f"Chromatic dispersion not yet implemented in the coarse-step fibre model"
+        # assert self.chromatic_dispersion == 0, f"Chromatic dispersion not yet implemented in the coarse-step fibre model"
         assert self.nonlinearity == 0, f"Nonlinearity not yet implemented in the coarse-step fibre model"
         # assert np.isinf(self.attenuation), f"Attenuation not yet implemented in the coarse-step fibre model"
 
@@ -111,6 +121,12 @@ class FibreCoarseStep(Fibre):
                 signal.samples_frequency,
                 optimize = True
             )
+        return signal
+
+    @override
+    def _apply_nonlinearity(self, signal, step_length):
+        signal_power = signal.xp.linalg.norm(signal.samples_time, axis = -1)[:, :, :, None, None] ** 2
+        signal.samples_time = signal.samples_time * signal.xp.exp(1j * 8 / 9 * self.nonlinearity * step_length * signal_power)
         return signal
 
     @override

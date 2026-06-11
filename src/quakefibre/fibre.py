@@ -437,34 +437,12 @@ class Fibre(ABC):
     def _finalise_birefringence(self, linear_exponent, signal, birefringence_quantities):
         pass
 
+    @abstractmethod
     def _apply_nonlinearity(self, signal, step_length):
         """
         Nonlinearity is applied only when propagating a signal (not when building a Jones matrix). Therefore, signal always has shape [R, B, S, P] here with realisations R, batch size B, time/frequency axis S and polarisations P = 2
         """
-        # signal.samples_time = signal.samples_time * signal.xp.exp(1j * 8 / 9 * self.nonlinearity * step_length * np.linalg.norm(signal.samples_time, axis = -1)[:, :, :, None] ** 2) # ??? Wrong for now, look at Marcuse's paper
-        logger.error("Fibre nonlinearity is an ad-hoc implementation and cannot be assumed to be correct")
-
-        signal_power   = signal.xp.linalg.norm(signal.samples_time, axis = -1)[:, :, :, None, None] ** 2 # [R, B, S, 1, 1]
-
-        signal_rotator = -1/3 * signal.xp.einsum(
-            'rbsp,pq,rbsq->rbs',
-            signal.samples_time,
-            PAULI_3 if signal.device == Device.CPU else PAULI_3_CUDA,
-            signal.samples_time,
-            optimize = True
-        )[:, :, :, None, None] * (PAULI_3 if signal.device == Device.CPU else PAULI_3_CUDA) # [R, B, S, 2, 2]
-        
-        nonlinearity_operator = signal.xp.exp(1j * self.nonlinearity * (signal_power + signal_rotator) * step_length) # Eq. 2 in Marcuse et al. (1997), Eq. 5 in Menyuk et al. (1987). ??? halve kerr parameter as in Menyuk et al?
-        nonlinearity_operator = signal.xp.moveaxis(nonlinearity_operator, (-1, -2)) # Transpose operator for efficient einsum
-        
-        signal.samples_time = signal.xp.einsum(
-            'rbsqp,rbsq->rbsp',
-            nonlinearity_operator,
-            signal.samples_time,
-            optimize = True
-        )
-
-        return signal
+        pass
 
     def _apply_attenuation(self, linear_exponent, step_length):
         """

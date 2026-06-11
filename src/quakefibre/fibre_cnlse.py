@@ -126,6 +126,31 @@ class FibreCNLSE(Fibre):
         return signal
 
     @override
+    def _apply_nonlinearity(self, signal, step_length):
+        # logger.error("Fibre nonlinearity is an ad-hoc implementation and cannot be assumed to be correct")
+
+        signal_power = signal.xp.linalg.norm(signal.samples_time, axis = -1)[:, :, :, None, None] ** 2
+
+        signal_rotator = -1/3 * signal.xp.einsum(
+            'rbsp,pq,rbsq->rbs',
+            signal.samples_time.conjugate(),
+            PAULI_3 if signal.device == Device.CPU else PAULI_3_CUDA,
+            signal.samples_time,
+            optimize = True
+        )[:, :, :, None, None] * -(PAULI_3 if signal.device == Device.CPU else PAULI_3_CUDA) # -PAULI_3 takes the tranpose, which makes einsum more efficient later
+        
+        nonlinearity_operator = signal.xp.exp(1j * self.nonlinearity * (signal_power + signal_rotator) * step_length) # Eq. 2 in Marcuse et al. (1997), Eq. 5 in Menyuk et al. (1987). ??? kerr parameter is halved in Menyuk et al. but not in Marcuse et al.?
+        
+        signal.samples_time = signal.xp.einsum(
+            'rbsqp,rbsq->rbsp',
+            nonlinearity_operator, # Remember, this is already transposed
+            signal.samples_time,
+            optimize = True
+        )
+
+        return signal
+
+    @override
     def save(self, dataset: nc.Dataset, step_start: int = None, realisation_start: int = None, allow_attribute_overwrite: bool = False, compression: str = 'zlib', compression_level: int = 4) -> nc.Dataset:
         dataset = super().save(dataset, step_start, realisation_start, allow_attribute_overwrite, compression, compression_level)
         create_variables(dataset, ('differential_phase_shifts', 'major_angles'), 'f4', dataset.variables['differential_group_delays'].dimensions, compression, compression_level)

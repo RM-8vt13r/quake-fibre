@@ -95,7 +95,7 @@ class Path:
         Inputs:
         - dataset [nc.Dataset]: Path-like or string to the file to save in.
         - step_start [int]: Treat edge index 0 in this Path as index step_start in the netCDF file. This allows e.g. the gradual saving of a large Path, by appending multiple smaller Paths.
-        - compression [str]: Compression algorithm to use for saving. See https://unidata.github.io/netcdf4-python/#efficient-compression-of-netcdf-variables
+        - compression [str]: Compression algorithm to use for saving. If None, save uncompressed data. See https://unidata.github.io/netcdf4-python/#efficient-compression-of-netcdf-variables
         - compression_level [int]: How aggressively to compress. 0 = no compression. 1 = mild compression (fast, but large file). 9 = aggressive compression (slow, but small file)
         """
         create_dimensions(dataset, Dimension.STEPS.name)
