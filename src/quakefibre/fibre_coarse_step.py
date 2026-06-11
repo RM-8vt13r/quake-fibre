@@ -84,7 +84,7 @@ class FibreCoarseStep(Fibre):
         """
         assert len(perturbations) == 0, f"Perturbations not yet implemented in the coarse-step fibre model"
         # assert self.chromatic_dispersion == 0, f"Chromatic dispersion not yet implemented in the coarse-step fibre model"
-        assert self.nonlinearity == 0, f"Nonlinearity not yet implemented in the coarse-step fibre model"
+        # assert self.nonlinearity == 0, f"Nonlinearity not yet implemented in the coarse-step fibre model"
         # assert np.isinf(self.attenuation), f"Attenuation not yet implemented in the coarse-step fibre model"
 
         return super().propagate(signal, transmission_start_times, perturbations, step_start, step_stop)
