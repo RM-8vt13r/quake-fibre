@@ -223,11 +223,7 @@ class Fibre(ABC):
         
         linear_exponent = signal.xp.zeros(shape = (self.realisation_count, max(len(transmission_start_times), signal.shape[1]), *signal.shape[2:]), dtype = complex) # [R, B, S, P]
 
-        for step_index, step_values in enumerate(steps_iterable):
-            step_length = step_values[0]
-            step_gain_linear = step_values[1]
-            step_centre_position = step_values[2]
-            birefringence_quantities = step_values[3:]
+        for step_index, (step_length, step_gain_linear, step_centre_position, differential_group_delay, differential_phase_shift, major_rotation_matrices) in enumerate(steps_iterable):
             linear_exponent[:] = 0
 
             if self.chromatic_dispersion != 0.:
@@ -236,24 +232,24 @@ class Fibre(ABC):
             if self.polarisation_mode_dispersion != 0.:
                 if len(perturbations):
                     perturbations_sample_masks, perturbations_sample_indices = self._step_perturbations_indices(signal, perturbations, transmission_start_times, step_centre_position, group_velocity)
-                    birefringence_quantities = self._perturb_birefringence_quantities(signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, *birefringence_quantities)
+                    differential_group_delay, differential_phase_shift, major_rotation_matrices = self._perturb_birefringence(signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, differential_phase_shift, differential_group_delay, major_rotation_matrices)
                 
-                signal = self._prepare_birefringence(signal, *birefringence_quantities)
-                linear_exponent = self._apply_half_birefringence(linear_exponent, signal, *birefringence_quantities)
+                signal = self._prepare_birefringence(signal, differential_group_delay, differential_phase_shift, major_rotation_matrix)
+                linear_exponent = self._apply_half_birefringence(linear_exponent, signal, differential_group_delay, differential_phase_shift, major_rotation_matrix)
 
             if self.nonlinearity != 0.:
                 signal = self._apply_linear_exponent(linear_exponent, signal) # Apply half the linear effects in the frequency domain
                 linear_exponent[:] = 0 # Re-initialise exponent to zeros
                 signal = self._apply_nonlinearity(signal, step_length) # Apply the nonlinear effects in the time domain
 
-            if self.attenuation_dB != 0.:           linear_exponent = self._apply_attenuation(linear_exponent, step_length)
+            if self.attenuation_dB != 0.:               linear_exponent = self._apply_attenuation(linear_exponent, step_length)
             if self.chromatic_dispersion != 0.:         linear_exponent = self._apply_chromatic_dispersion(linear_exponent, signal, step_length / 2)
-            if self.polarisation_mode_dispersion != 0.: linear_exponent = self._apply_half_birefringence(linear_exponent, signal, *birefringence_quantities)
+            if self.polarisation_mode_dispersion != 0.: linear_exponent = self._apply_half_birefringence(linear_exponent, signal, differential_group_delay, differential_phase_shift, major_rotation_matrix)
 
             signal = self._apply_linear_exponent(linear_exponent, signal) # Apply the remaining linear effects in the frequency domain
 
             if self.polarisation_mode_dispersion != 0.:
-                signal = self._finalise_birefringence(signal, *birefringence_quantities)
+                signal = self._finalise_birefringence(signal, differential_group_delay, differential_phase_shift, major_rotation_matrix)
 
             if step_gain_linear != 1.:
                 signal = self._apply_gain(signal, step_gain_linear, noise_figure_linear)
@@ -339,6 +335,9 @@ class Fibre(ABC):
         return differential_group_delay
 
     def _prepare_signal(self, signal):
+        """
+        Before propagating a signal, check if it has the correct format, is in the correct device's memory, and make a copy.
+        """
         assert signal.sample_axis_negative == -2, f"signal must have sample axis -2, but it was {signal.sample_axis_negative}"
         assert signal.shape[-1] == 2, f"signal must have two polarisations on the last axis, but had {signal.shape[-1]}"
         assert len(signal.shape) == 4, f"signal must have shape [R,B,S,P], but had shape {signal.shape}"
@@ -347,6 +346,9 @@ class Fibre(ABC):
         return signal
 
     def _prepare_perturbations(self, signal, perturbations):
+        """
+        Check if Perturbations were passed in one of the accepted forms, and cast all accepted forms to one unified form to use in propagate().
+        """
         if not isinstance(perturbations, (list, tuple)):
             perturbations = (perturbations,)
 
@@ -357,6 +359,9 @@ class Fibre(ABC):
         return perturbations
         
     def _prepare_transmission_start_times(self, signal, transmission_start_times):
+        """
+        Check if Perturbations were passed in one of the accepted forms, and cast all accepted forms to one unified form to use in propagate().
+        """
         if isinstance(transmission_start_times, (int, np.integer, float, np.floating)):
             transmission_start_times = [transmission_start_times]
         
@@ -369,6 +374,9 @@ class Fibre(ABC):
         return transmission_start_times
 
     def _prepare_steps_iterable(self, signal, perturbations, step_start, step_stop):
+        """
+        Prepare an iterable with all necessary model properties per step (e.g. step length, perturbation, birefringence, etc)
+        """
         steps_iterable_arrays = self._prepare_steps_iterable_arrays(signal, step_start, step_stop)
         steps_iterable = zip(*steps_iterable_arrays)
 
@@ -395,18 +403,27 @@ class Fibre(ABC):
         return steps_iterable
 
     def _prepare_group_velocity(self, signal):
+        """
+        Obtain the group velocity for the Signal that will be propagated, and ensure it resides in the current device's memory
+        """
         return signal.invite_array(self.group_velocity(signal.carrier_wavelength))
 
-    @abstractmethod
     def _prepare_steps_iterable_arrays(self, signal, step_start, step_stop):
+        """
+        Prepare arrays with all necessary model properties per step (e.g. step length, perturbation, birefringence, etc), and ensure everything has the correct shape and resides in the active device's memory
+        """
         step_lengths              = signal.invite_array(self.step_path.lengths[step_start:step_stop])
         step_gains_linear         = signal.invite_array(self.step_gains_linear[step_start:step_stop])
         step_centre_positions     = signal.invite_array(self.step_path.centre_positions[step_start:step_stop])
         differential_group_delays = signal.invite_array(self.differential_group_delays[step_start:step_stop, :, None, None]) # [S, R, 1, 1]
-
-        return step_lengths, step_gains_linear, step_centre_positions, differential_group_delays
+        differential_phase_shifts = signal.invite_array(self.differential_phase_shifts[step_start:step_stop, :, None, None]) # [K, R, 1, 1]
+        major_rotation_matrices   = signal.invite_array(rotation_matrix(self.major_angles[step_start:step_stop, :, None])) # [K, R, 1, 2, 2]
+        return step_lengths, step_gains_linear, step_centre_positions, differential_group_delays, differential_phase_shifts, major_rotation_matrices
 
     def _step_perturbations_indices(self, signal, perturbations, transmission_start_times, step_centre_position, group_velocity):
+        """
+        Build spatiotemporal masks and indexers to sample perturbations at the locations and times where the signal will propagate.
+        """
         perturbations_sample_times      = transmission_start_times + step_centre_position / group_velocity # [B,]
         perturbations_sample_masks      = signal.xp.zeros(shape = (len(perturbations), len(perturbations_sample_times)), dtype = bool) # [P, B]
         perturbations_sample_indices    = signal.xp.zeros_like(perturbations_sample_masks, dtype = int) # [P, B]
@@ -416,26 +433,60 @@ class Fibre(ABC):
         
         return perturbations_sample_masks, perturbations_sample_indices
 
-    @abstractmethod
-    def _perturb_birefringence_quantities(self, signal, step_index, perturbations, perturbation_sample_masks, perturbation_sample_indices, *birefringence_quantities):
-        pass
+    def _perturb_birefringence_quantities(self, signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, differential_group_delay, differential_phase_shift, major_rotation_matrix):
+        """
+        Apply perturbations to the differential group delays and differential phase shifts, at the locations and times where the signal will propagate.
+        """
+        for perturbation, perturbation_sample_mask, perturbation_sample_indices in zip(perturbations, perturbations_sample_masks, perturbations_sample_indices):
+            if perturbation.strains is not None:
+                birefringence_components = signal.xp.stack((differential_group_delay, differential_phase_shift), axis = 0) # [2, R, 1, 1]
+                differential_group_delay, differential_phase_shift = birefringence_components * signal.xp.where( # [2, R, 1, 1] * [1, 1, B, 1] = [2, R, B, 1]
+                        perturbation_sample_mask,
+                        1.0 + self.photoelasticity * perturbation.strains[step_index, perturbation_sample_indices],
+                        1.0
+                    )[None, None, :, None]
+
+            if perturbation.twists is not None:
+                perturbing_rotation_matrix = signal.xp.where(
+                        perturbation_sample_mask,
+                        rotation_matrix(perturbation.twists[step_index, perturbation_sample_indices]),
+                        0.0
+                    )[None]
+
+                major_rotation_matrix = signal.xp.einsum( # [R, 1, 2, 2] @ [1, B, 2, 2] = [R, B, 2, 2]
+                    "rbpq,rbsq->rbsp",
+                    major_rotation_matrix,
+                    perturbing_rotation_matrix,
+                    optimize = True
+                )
+
+        return differential_group_delay, differential_phase_shift, major_rotation_matrix
 
     def _apply_chromatic_dispersion(self, linear_exponent, signal, step_length):
+        """
+        Apply chromatic dispersion to the propagating signal.
+        """
         # signal.samples_frequency = signal.samples_frequency * signal.xp.exp(1j * 0.5 * self.chromatic_dispersion * signal.frequency_angular ** 2 * step_length * 1e-24)[None, None, :, None]
         # return signal
         return linear_exponent + 0.5j * self.chromatic_dispersion * signal.frequency_angular[None, None, :, None] ** 2 * step_length * 1e-24 # [R, B, S, P]
 
     @abstractmethod
-    def _prepare_birefringence(self, signal, birefringence_quantities):
-        pass
+    def _prepare_birefringence(self, signal, differential_group_delay, differential_phase_shift, major_rotation_matrix):
+        """
+        Prepare the signal state of polarisation at the start of a fibre step. What this does exactly, varies per model.
+        """
 
     @abstractmethod
-    def _apply_half_birefringence(self, linear_exponent, signal, *birefringence_quantities):
-        pass
+    def _apply_half_birefringence(self, linear_exponent, signal, differential_group_delay, differential_phase_shift, major_rotation_matrix):
+        """
+        Apply half the birefringence whilst the signal propagates during a fibre step. Only half is applied, to allow nonlinearities to be applied in-between. What this does exactly varies per model.
+        """
 
     @abstractmethod
-    def _finalise_birefringence(self, linear_exponent, signal, birefringence_quantities):
-        pass
+    def _finalise_birefringence(self, linear_exponent, signal, differential_group_delay, differential_phase_shift, major_rotation_matrix):
+        """
+        Finalise the signal state of polarisation at the start of a fibre step. What this does exactly, varies per model.
+        """
 
     @abstractmethod
     def _apply_nonlinearity(self, signal, step_length):
@@ -451,10 +502,16 @@ class Fibre(ABC):
         return linear_exponent - self.attenuation_natural * step_length
 
     def _apply_linear_exponent(self, linear_exponent, signal):
+        """
+        Apply a linear exponent to the signal in the frequency domain. The exponent contains e.g. birefringence and chromatic dispersion
+        """
         signal.samples_frequency = signal.samples_frequency * signal.xp.exp(linear_exponent)
         return signal
 
     def _apply_gain(self, signal, gain_linear, noise_figure_linear):
+        """
+        Amplify the signal with an EDFA model, including amplified spontaneous emission noise
+        """
         noise_power_per_channel = noise_figure_linear * gain_linear * sp.constants.Planck * signal.carrier_frequency * signal.bandwidth / 2 / 2 # /2 to divide over polarisations, /2 to spread over perpendicular phases. Don't scale by sqrt(sample_count), because the fourier transforms used internally in Signal are orthonormal
         # noise_power_per_channel = (noise_figure_linear * gain_linear - 1) * sp.constants.Planck * signal.carrier_frequency * signal.bandwidth / 2 / 2
         
@@ -468,6 +525,18 @@ class Fibre(ABC):
         # signal.samples += amplified_spontaneous_emission / 2
         signal.samples = signal.samples * gain_linear + amplified_spontaneous_emission
 
+        return signal
+
+    def _rotate_major_axes(self, signal, major_rotation_matrix):
+        """
+        Rotate the signal state of polarisation around Stokes parameter S3
+        """
+        signal.samples_frequency = signal.xp.einsum( # [R, 1, 2, 2] @ [R, B, S, 2] = [R, B, S, 2]
+                'rbpq,rbsq->rbsp',
+                major_rotation_matrix, # Multiply with the transposed rotation matrix, such that we effectively rotate the axes and not the signal
+                signal.samples_frequency,
+                optimize = True
+            )
         return signal
 
     def group_velocity(self, carrier_wavelength: float):
@@ -503,8 +572,10 @@ class Fibre(ABC):
             self.path.save(dataset.groups['path'])
 
         create_dimensions(dataset, (Dimension.STEPS.name, Dimension.REALISATIONS.name))
-        create_variables(dataset, 'differential_group_delays', 'f4', (Dimension.STEPS.name, Dimension.REALISATIONS.name), compression, compression_level)
+        create_variables(dataset, ('differential_group_delays', 'differential_phase_shifts', 'major_angles'), 'f4', (Dimension.STEPS.name, Dimension.REALISATIONS.name), compression, compression_level)
         write_variable(dataset, 'differential_group_delays', self.differential_group_delays, {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start})
+        write_variable(dataset, 'differential_phase_shifts', self.differential_phase_shifts, {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start})
+        write_variable(dataset, 'major_angles', self.major_angles, {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start})
         create_attributes(dataset,
             ('correlation_length', 'beat_length', 'steps_per_span', 'chromatic_dispersion', 'nonlinearity', 'attenuation', 'noise_figure', 'polarisation_mode_dispersion', 'realisation_count', 'photoelasticity', 'modulus_model', 'span_count', 'span_length'),
             (self.correlation_length, self.beat_length, self.steps_per_span, self.chromatic_dispersion, self.nonlinearity, self.attenuation_dB, self.noise_figure_dB, self.polarisation_mode_dispersion, self.realisation_count, self.photoelasticity, self.modulus_model.name, self.span_path.edge_count, np.mean(self.span_path.lengths[:-1])),
@@ -537,21 +608,15 @@ class Fibre(ABC):
         for attribute_key in dataset.ncattrs():
             parameters.set('FIBRE', attribute_key, str(dataset.getncattr(attribute_key)))
 
-        # span_path = Path.load(dataset.groups['span_path'])
-        # parameters.set('FIBRE', 'span_length', str(span_path.lengths[0].item()))
-
         if 'path' in dataset.groups:
             path = Path.load(dataset.groups['path'])
             parameters.set('FIBRE', 'path_coordinates', json.dumps(path.coordinates.tolist()))
-        # else:
-        #     parameters.set('FIBRE', 'span_count', str(len(span_path.lengths)))
-
+        
         fibre = cls(parameters)
 
         fibre.differential_group_delays = np.array(read_variable(dataset, 'differential_group_delays', {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start}, {Dimension.STEPS.name: step_stop, Dimension.REALISATIONS.name: realisation_stop}))
-        # fibre._step_path = Path.load(dataset.groups['step_path'])
-        # fibre._step_gains_dB = np.array(read_variable(dataset, 'step_gains_dB', {Dimension.STEPS.name: step_start}, {Dimension.STEPS.name: step_stop}))
-        # fibre._span_path = span_path
+        fibre.differential_phase_shifts = np.array(read_variable(dataset, 'differential_phase_shifts', {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start}, {Dimension.STEPS.name: step_stop, Dimension.REALISATIONS.name: realisation_stop}))
+        fibre.major_angles              = np.array(read_variable(dataset, 'major_angles', {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start}, {Dimension.STEPS.name: step_stop, Dimension.REALISATIONS.name: realisation_stop}))
         if 'path' in dataset.groups:
             fibre._path = path
 
@@ -570,6 +635,8 @@ class Fibre(ABC):
             self._path                                == other._path                         and \
             np.allclose(self._step_gains_dB,             other._step_gains_dB)               and \
             np.allclose(self._differential_group_delays, other._differential_group_delays)   and \
+            np.allclose(self._differential_phase_shifts, other._differential_phase_shifts)   and \
+            np.allclose(self._major_angles, other._major_angles)                             and \
             self._modulus_model                       == other._modulus_model
 
     @property
@@ -807,6 +874,36 @@ class Fibre(ABC):
     @differential_group_delay.setter
     def differential_group_delay(self, value):
         raise AttributeError("The accumulated differential_group_delay cannot be set directly; set step differential_group_delays instead")
+
+    @property
+    def differential_phase_shifts(self) -> np.ndarray:
+        """
+        [np.ndarray], dtype [float] local differential phase shift or differential phase scrambling between the major polarisation axes per step in radians. Shape [S, R] where S is the number of fibre steps and R the number of realisations.
+        """
+        return self._differential_phase_shifts
+
+    @differential_phase_shifts.setter
+    def differential_phase_shifts(self, value) -> None:
+        assert isinstance(value, np.ndarray), f"New differential_phase_shifts value must be type np.ndarray, but was a {type(value)}"
+        assert np.issubdtype(value.dtype, np.floating) or np.issubdtype(value.dtype, np.integer), f"New differential_phase_shifts array must contain values of type float, but contained {value.dtype}"
+        assert value.shape == (self.step_path.edge_count, self.realisation_count), f"New differential_phase_shifts array must have shape (self.step_path.edge_count ({self.step_path.edge_count}), self.realisation_count ({self.realisation_count})), but had shape {value.shape}"
+        # assert np.all((value >= -np.pi) & (value < np.pi)), f"New differential_phase_shifts array must have values between -pi and pi"
+        self._differential_phase_shifts = value.copy().astype(float)
+
+    @property
+    def major_angles(self) -> np.ndarray:
+        """
+        [np.ndarray], dtype [float] orientation of the major axes of birefringence per step or the scrambling thereof, in radians. Shape [S, R] where S is the number of fibre steps and R the number of realisations.
+        """
+        return self._major_angles
+
+    @major_angles.setter
+    def major_angles(self, value) -> None:
+        assert isinstance(value, np.ndarray), f"New major_angles value must be type np.ndarray, but was a {type(value)}"
+        assert np.issubdtype(value.dtype, np.floating) or np.issubdtype(value.dtype, np.integer), f"New major_angles array must contain values of type float, but contained {value.dtype}"
+        assert value.shape == (self.step_path.edge_count, self.realisation_count), f"New major_angles array must have shape (self.step_path.edge_count ({self.step_path.edge_count}), self.realisation_count ({self.realisation_count})), but had shape {value.shape}"
+        # assert np.all((value >= -np.pi) & (value < np.pi)), f"New step_major_angles array must have values between -pi and pi"
+        self._major_angles = value.copy().astype(float)
 
     @property
     def modulus_model(self) -> ModulusModel:
