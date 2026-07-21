@@ -287,6 +287,7 @@ class Fibre(ABC):
         assert sample_count == 1 or (sample_rate is not None and sample_rate > 0), f"sample_rate must be > 0, but was {sample_rate}"
         assert sample_count >= 1, f"sample_count must be >= 1, but was {sample_count}"
 
+        # Propagate a fully x-polarised sinusoid at every frequency with amplitude 1
         probe_samples_frequency = np.full(shape = (1, 1, sample_count, 2), fill_value = [1, 0], dtype = complex)
         probe_signal = Signal(
             samples = probe_samples_frequency,
@@ -298,7 +299,9 @@ class Fibre(ABC):
 
         probed_signal = self.propagate(probe_signal, transmission_start_times, perturbations, step_start, step_stop)
 
+        # Build a Jones matrix from this signal
         Jones_columns_1 = probed_signal.samples_frequency
+        # Given the SU(2) structure of the Jones matrix, reconstruct the second Jones column from the first
         Jones_columns_2 = probed_signal.samples_frequency
         Jones_columns_2 = probed_signal.xp.flip(Jones_columns_2, axis = -1)
         Jones_columns_2 = probed_signal.xp.conjugate(Jones_columns_2)
