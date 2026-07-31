@@ -62,8 +62,7 @@ class Perturbation(Signal):
                 samples = samples,
                 sample_rate = sample_rate,
                 sample_axis = -2,
-                domain = domain,
-                carrier_wavelength = np.inf
+                domain = domain
             )
 
     def interpolated(self, original_positions: np.ndarray, new_positions: np.ndarray):

@@ -152,7 +152,7 @@ def read_variable(dataset: nc.Dataset, variable: str, step_starts: dict = {}, st
     - step_stops [dict]: {dimension [int, str]: step_start [int]} pairs. For each key, treat dimension index -1 in the data as index step_stop - 1 in the netCDF file. This allows the partial loading of a large data array.
 
     Outputs:
-    - [np.ndarray]: The read data array
+    - [np.ma.MaskedArray]: The read data array
     """
     dimensions = dataset.variables[variable].dimensions
     dimension_slices = []

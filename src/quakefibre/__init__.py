@@ -33,8 +33,10 @@ except:
     pass
 from .constellation import Constellation, BPSK, QPSK, PSK8, QAM4, QAM16, QAM64
 from .drift import Drift
-from .earthquake_submarine import EarthquakeSubmarine
-from .earthquake_terrestrial import EarthquakeTerrestrial
+from .earthquake import Earthquake
+from .earthquake_synthesiser import EarthquakeSynthesiser
+from .earthquake_friction_strainer import EarthquakeFrictionStrainer
+from .earthquake_pressure_strainer import EarthquakePressureStrainer
 from .fibre_coarse_step import FibreCoarseStep
 from .fibre_cnlse import FibreCNLSE
 from .fibre import Fibre

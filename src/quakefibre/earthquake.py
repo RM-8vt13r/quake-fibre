@@ -1,386 +1,263 @@
 """
-A class that simulates earthquakes along a path on the earth using Syngine.
+A class that requests synthetic seismograms, and estimates strain from various mechanical effects, by inheriting from EarthquakeSynthesiser, EarthquakeSubmarine and EarthquakeTerrestrial.
 """
 from configparser import ConfigParser
-import logging
-from abc import ABC, abstractmethod
 from typing import override
-import datetime
+import time
 
 import numpy as np
-import obspy as op
-import obspy.clients.syngine
-import obspy.clients.fdsn
-from obspy.clients.base import ClientHTTPException
+import netCDF4 as nc
 
 from .signal import Signal
 from .path import Path
+from .dataset import create_attributes, create_dimensions, create_groups, create_variables, write_variable, read_variable
+from .constants import Dimension
 from .perturbation_event import PerturbationEvent
-from .perturbation import Perturbation
-from .thread_pool_executor import ThreadPoolExecutor
+from .earthquake_synthesiser import EarthquakeSynthesiser
+from .earthquake_friction_strainer import EarthquakeFrictionStrainer
+from .earthquake_pressure_strainer import EarthquakePressureStrainer
 
-logger = logging.getLogger()
-
-class Earthquake(PerturbationEvent, ABC):
+class Earthquake(
+            PerturbationEvent
+        ):
     def __init__(self, parameters: ConfigParser):
         """
-        Initialise the earthquake
-
-        Required entries in parameters['EARTHQUAKE']:
-        - event [str]: Identifier of a historic earthquake event from https://www.globalcmt.org/, https://earthquake.usgs.gov/earthquakes/search/ or another database. Example: 'C201002270634A' in combination with catalog 'GCMT' refers to the event at https://ds.iris.edu/spud/momenttensor/987510
-        - catalog [str]: Identifier of the catalog to find the event in; available catalogs vary per datacentre
-        - datacentre [str]: Identifier of the datacentre from which to download the event; see https://docs.obspy.org/packages/obspy.clients.fdsn.html
-        - model [str]: Earth model for Syngine to use from https://ds.iris.edu/ds/products/syngine/#earth. The model dictates at what depth seismograms are synthesised (usually the ocean floor or surface)
+        Initialise the Earthquake. Check documentation of EarthquakeSynthesiser, EarthquakeFrictionStrainer and EarthquakePressureStrainer for the required parameters fields.
+        In parameters, if friction_strain_coefficient = 0, fibre strain from cable-floor friction is disabled and cannot be enabled later.
+        Similarly if pressure_strain_coefficient = 0, fibre strain from hydrostatic pressure is disabled and cannot be enabled later.
+        The total material fibre strain calculated by Earthquake.request_fibre_strains() is friction_strain_coefficient * friction_strain + pressure_strain_coefficient * pressure_strain.
         """
-        assert 'EARTHQUAKE' in parameters, "Parameters are missing section 'EARTHQUAKE'"
-        assert 'event' in parameters['EARTHQUAKE'], "'event' is missing from parameters section 'EARTHQUAKE'."
-        assert 'catalog' in parameters['EARTHQUAKE'], "'catalog' is missing from parameters section 'EARTHQUAKE'."
-        assert 'datacentre' in parameters['EARTHQUAKE'], "'datacentre' is missing from parameters section 'EARTHQUAKE'"
-        assert 'model' in parameters['EARTHQUAKE'], "'model' is missing from parameters section 'EARTHQUAKE'."
-
-        logger.info("Creating earthquake")
-
         super().__init__()
 
-        self.datacentre = parameters.get('EARTHQUAKE', 'datacentre')
-        self.catalog    = parameters.get('EARTHQUAKE', 'catalog')
-        self._event = parameters.get('EARTHQUAKE', 'event')
-        self._model = parameters.get('EARTHQUAKE', 'model')
-
-        self._init_event()
-        self._init_syngine()
-
-    def _init_event(self):
-        """
-        Retrieve event information from FDSN as part of the Earthquake construction.
-        This function was only tested for the GCMT catalog so far.
-        """
-        # assert ':' in self.event, f"Event id must look like <catalog>:<identifier>, but was {self.event} (did not contain the ':' character)"
-        # catalog, identifier = self.event.split(':')
-        
-        # identifier = self.event
-        # while not identifier[0].isnumeric():
-        #     identifier = identifier[1:]
-
-        client = op.clients.fdsn.client.Client(self.datacentre)
-        # starttime = datetime.datetime(
-        #         year = int(identifier[:4]),
-        #         month = int(identifier[4:6]),
-        #         day = int(identifier[6:8]),
-        #         hour = int(identifier[8:10]),
-        #         minute = int(identifier[10:12])
-        #     )
-        # endtime = starttime + datetime.timedelta(minutes = 5)
-        # event  = client.get_events(
-        #         starttime = op.UTCDateTime(starttime),
-        #         endtime   = op.UTCDateTime(endtime),
-        #         # catalog   = self.catalog
-        #     )[0]
-        self._event = client.get_events(eventid = self.event, catalog = self.catalog)[0]
-
-        # self._origin = event.origins[0]
-
-    def _init_syngine(self):
-        """
-        Create the Syngine client and do a test run.
-        """
-        self._syngine_client = op.clients.syngine.Client() # Client to request seismograms from the Syngine webservice
-        self._interpolation_order = 1
+        self.synthesiser = EarthquakeSynthesiser(parameters)
 
         try:
-            logger.info("Initial Syngine test run:")
-            self.request_local_seismograms(Path([0, 1], [0, 1]))
-        except ClientHTTPException as e:
-            if 'HTTP code 400' in str(e):
-                raise ValueError(f"Earth model {self.model} is not known by Syngine; look at https://ds.iris.edu/ds/products/syngine/#earth for available models")
-            elif 'HTTP code 204' in str(e):
-                raise ValueError(f"Earthquake event {self.event} is not known by Syngine; look at https://ds.iris.edu/spud/momenttensor for available events")
-            else:
-                raise e
-
-    def _local_seismograms_send_requests_worker(self,
-                coordinates: (list, tuple),
-                duration: float,
-                batch_coordinate_start: int,
-                batch_coordinate_stop: int,
-                batch_index: int,
-                batch_count: int
-            ) -> op.Stream:
-        """
-        Worker function for the parallelisation of _local_seismograms_send_requests(). Requests seismograms for a single batch of coordinates.
-
-        Inputs (arguments):
-        - coordinates [list]: list of longitude, latitude coordinates where to request earthquakes, shape [L, 2]
-        - duration [float]: duration from the earthquake origin for which to synthesize seismograms. If None, synthesize the whole event.
-        - batch_coordinate_start [int]: start index of the coordinates in this batch starting at 0
-        - batch_coordinate_stop [int]: stop index of the coordinates in this batch starting at 0
-        - batch_index [int]: index of this batch starting at 0
-        - batch_count [int]: total number of batches that are being requested
-
-        Outputs:
-        - [op.Stream] seismograms for the requestse batch
-        """
-        logger.info(f"Requesting seismograms at coordinates {batch_coordinate_start + 1}-{batch_coordinate_stop} (batch {batch_index + 1} of {batch_count}).")
-
-        origin = self.event.preferred_origin()
-        tensor = self.event.preferred_focal_mechanism().moment_tensor.tensor
-        kwargs = {
-            'model': self.model,
-            'bulk': [{
-                'longitude': coordinate[0],
-                'latitude': coordinate[1]
-            } for coordinate in coordinates],
-            # 'eventid': self.catalog + ':' + self.event
-            'sourcelatitude': origin.latitude,
-            'sourcelongitude': origin.longitude,
-            'sourcedepthinmeters': origin.depth,
-            'sourcemomenttensor': [tensor.m_rr, tensor.m_tt, tensor.m_pp, tensor.m_rt, tensor.m_rp, tensor.m_tp],
-            'origintime': origin.time
-        }
-
-        if duration is not None:
-            kwargs = kwargs | {
-                'endtime': duration - 0.0001 # -0.0001 such that the temporal endpoint is not included.
-            }
-
-        try:
-            return self._syngine_client.get_waveforms_bulk(**kwargs)
-        except ClientHTTPException as e:
-            if 'HTTP code 204' in str(e):
-                error_string = "Sygine could not synthesise "
-                if duration is not None:
-                    error_string += f"{round(duration, 1)}-second "
-                error_string += f"seismograms at coordinates {batch_coordinate_start + 1}-{batch_coordinate_stop} (batch {batch_index + 1} of {batch_count}): " + str(e)
-                raise ClientHTTPException(error_string)
-
-    def _local_seismograms_preprocess(self,
-            path: Path,
-            duration: float,
-            batch_size: int,
-            worker_count: int,
-            request_delay: float
-        ) -> (Path, int):
-        """
-        Part of request_local_seismograms() that verifies and prepares the parameters before sending requests to Syngine.
-        """
-        if batch_size is None:
-            batch_size = path.vertex_count
-
-        assert isinstance(batch_size, (int, np.integer)), f"batch_size must be an int, but was a {type(batch_size)}"
-        assert isinstance(worker_count, (int, np.integer)), f"worker_count must be an int, but was a {type(worker_count)}"
-        assert worker_count >= 1, f"worker_count must be >= 1, but was {worker_count}"
-        assert request_delay >= 0, f"request_delay must be >= 0, but was {request_delay}"
-        if duration is not None:
-            assert isinstance(duration, (int, np.integer, float, np.floating)), f"duration should have type float, but was a {type(duration)}"
-            assert duration > 0, f"duration must be positive, but wasn't"
+            self._friction_strainer = EarthquakeFrictionStrainer(parameters)
+            logger.info("Succesfully initialised EarthquakeFrictionStrainer")
+        except:
+            self._friction_strainer = None
+            logger.info("Failed to initialise EarthquakeFrictionStrainer")
             
-        return batch_size
-
-    @abstractmethod
-    def _local_seismograms_build_batches(self,
-                coordinates: np.ndarray,
-                batch_size: int
-            ) -> (int, list[np.ndarray], np.ndarray, np.ndarray):
-        """
-        Part of request_local_seismograms() that builds batches of HTTP requests to send to Syngine
-
-        Inputs:
-        - coordinates [np.ndarray]: The coordinates at which to obtain seismograms.
-        - batch_size [int]: The number of seismograms to request at once per HTTP request.
-
-        Outputs:
-        - [int] The number of batches
-        - [list] The coordinates at which to request seismograms, per batch
-        - [list] The index of the first coordinate per batch
-        - [list] The index of the last coordinate per batch
-        """
-        # Number of coordinate batches
-        batch_count = int(np.ceil(coordinates.shape[0] / batch_size))
-        
-        # Seismogram coordinates per batch (excluding the last batch, which is added later), with corresponding coordinate indices for logging (including the last batch already)
-        batch_coordinates = np.reshape(coordinates[:(batch_count - 1) * batch_size, :], (batch_count - 1, batch_size, 2))
-        batch_coordinate_starts = np.arange(batch_count) * batch_size
-        batch_coordinate_stops  = np.minimum(batch_coordinate_starts + batch_size, coordinates.shape[0])
-
-        # Convert to list so we can add the last batch, which may contain fewer coordinates than the others
-        batch_coordinates = batch_coordinates.tolist()
-
-        # Add the last batch. No need to update the coordinate indices, as these were already generated for this batch.
-        batch_coordinates.append(coordinates[(batch_count - 1) * batch_size:])
-
-        return batch_count, batch_coordinates, batch_coordinate_starts, batch_coordinate_stops
-
-    def _local_seismograms_send_requests(self,
-                duration: float,
-                batch_count: int,
-                batch_coordinates: np.ndarray,
-                batch_coordinate_starts: np.ndarray,
-                batch_coordinate_stops: np.ndarray,
-                worker_count: int,
-                request_delay: float
-            ) -> list[op.Stream]:
-        """
-        Part of request_local_seismograms() that requests seismograms from Syngine by HTTP request.
-        """
-        log_string = "Requesting "
-        if duration is not None:
-            log_string += f"{round(duration, 1)}-second "
-        log_string += f"seismograms from Syngine at {batch_coordinate_stops[-1]} coordinate(s) using {worker_count} worker(s)"
-        logger.info(log_string)
-
         try:
-            # Create a new Syngine stream
-            syngine_stream = op.core.stream.Stream()
+            self._pressure_strainer = EarthquakePressureStrainer(parameters)
+            logger.info("Succesfully initialised EarthquakePressureStrainer")
+        except:
+            self._pressure_strainer = None
+            logger.info("Failed to initialise EarthquakePressureStrainer")
             
-            # Start threads to request seismograms concurrently
-            with ThreadPoolExecutor(max_workers = worker_count) as pool:
-                batch_streams = pool.map(
-                        self._local_seismograms_send_requests_worker,
-                        batch_coordinates,
-                        [duration] * batch_count,
-                        batch_coordinate_starts,
-                        batch_coordinate_stops,
-                        np.arange(batch_count),
-                        [batch_count] * batch_count,
-                        timeout = None,
-                        buffersize = 3 * worker_count,
-                        jobdelay = request_delay
-                    )
-
-                for batch_stream in batch_streams:
-                    syngine_stream += batch_stream
-
-        except ClientHTTPException as e:
-            if 'HTTP code 404' in str(e):
-                raise ValueError(f"Syngine cannot be reached, try again later. You were possibly blocked temporarily, if your worker_count or request_delay violate the guidelines at https://ds.iris.edu/ds/nodes/dmc/services/usage/.")
-            else:
-                raise e
-        except ConnectionError as e:
-            raise ConnectionError("Syngine cannot be be reached, check your internet connection")
-
-        log_string = ""
-        if duration is not None:
-            log_string += f"{round(duration, 1)}-second "
-        log_string = "seismograms obtained"
-        logger.info(log_string)
-
-        return syngine_stream
-
-    def _local_seismograms_postprocess(self, seismogram_count: int, syngine_stream: list):
-        """
-        Part of request_local_seismograms() that verifies and structures the data obtained from Syngine.
-        """
-        displacements = []
-        sample_time = np.mean(np.diff(syngine_stream[0].times()))
-        
-        times = syngine_stream[0].times()
-        assert np.allclose(np.diff(times), sample_time), f"Syngine returned a non-uniform times array"
-
-        displacements = np.zeros(shape = (seismogram_count, len(times), 3), dtype = float)
-        for receiver_index in range(seismogram_count):
-            assert syngine_stream[3 * receiver_index + 2].id.endswith('MXE'), f"syngine_stream receiver {receiver_index + 1} trace 2 must represent west-east displacement, but doesn't"
-            assert syngine_stream[3 * receiver_index + 2].times().shape == times.shape and np.all(syngine_stream[3 * receiver_index + 2].times() == times), f"Receiver {receiver_index + 1} west-east trace times must be the same as receiver 1 normal trace times, but weren't"
-            displacements[receiver_index, :, 0] = syngine_stream[3 * receiver_index + 2].data
-
-            assert syngine_stream[3 * receiver_index + 1].id.endswith('MXN'), f"syngine_stream receiver {receiver_index + 1} trace 1 must represent south-north displacement, but doesn't"
-            assert syngine_stream[3 * receiver_index + 1].times().shape == times.shape and np.all(syngine_stream[3 * receiver_index + 1].times() == times), f"Receiver {receiver_index + 1} south-north trace times must be the same as receiver 1 normal trace times, but weren't"
-            displacements[receiver_index, :, 1] = syngine_stream[3 * receiver_index + 1].data
-
-            assert syngine_stream[3 * receiver_index].id.endswith('MXZ'), f"syngine_stream receiver {receiver_index + 1} trace 0 must represent normal displacement, but doesn't"
-            assert syngine_stream[3 * receiver_index].times().shape == times.shape and np.all(syngine_stream[3 * receiver_index].times() == times), f"Receiver {receiver_index + 1} normal trace times must be the same as receiver 1 normal trace times, but weren't"
-            displacements[receiver_index, :, 2] = syngine_stream[3 * receiver_index].data
-
-        logger.info("Seismograms postprocessed")
-
-        return displacements, sample_time
-
-    def request_local_seismograms(self,
+        assert self.friction_strainer is not None or self.pressure_strainer is not None, f"Both EarthquakeFrictionStrainer and EarthquakePressureStrainer failed to initialise"
+    
+    def _get_fibre_strains_in_memory(self,
                 path: Path,
-                duration: float = None,
-                batch_size: int = None,
-                worker_count: int = 1,
-                request_delay: float = 0.1
-            ) -> (Path, Signal):
+                local_seismograms: Signal,
+                fibre_displacements_initial: Signal
+            ) -> list:
         """
-        Request seismograms from Syngine at specified coordinates, on the local (longitude, latitude, normal) axes at each coordinate.
+        Get the optical fibre strains whilst keeping all seismograms in memory
+        """
+        fibre_strains = []
+
+        if self.friction_strainer is not None:
+            logger.info("Calculating friction-induced fibre strains")
+            fibre_strains.append(self.friction_strainer.strains_from_local_seismograms(path, local_seismograms, fibre_displacements_initial))
+
+        if self.pressure_strainer is not None:
+            logger.info("Calculating pressure-induced fibre strains")
+            fibre_strains.append(self.pressure_strainer.strains_from_local_seismograms(local_seismograms, path))
+
+        return fibre_strains
+
+    def _get_fibre_strains_on_disk(self,
+                path: Path,
+                fibre_displacements_initial: Signal,
+                memory_batch_size: int,
+                dataset: nc.Dataset,
+                allow_attribute_overwrite: bool = False,
+                compression: str = 'zlib',
+                compression_level: int = 4
+            ) -> list:
+        """
+        Get the optical fibre strains whilst keeping seismograms on disk
+        """
+        if self.pressure_strainer is not None:
+            try:
+                assert dataset.getncattr('water_depths_loaded')
+                water_depths = Signal.load(dataset, 'water_depths')
+            except:
+                water_depths = None
+        
+        time_sample_count = dataset.variables['local_seismograms_real'].shape[1]
+        if memory_batch_size is None:
+            memory_batch_size = time_sample_count
+
+        for time_sample_start in range(0, time_sample_count, memory_batch_size):
+            time_sample_stop = min(time_sample_count, time_sample_start + memory_batch_size)
+
+            if self.friction_strainer is not None and ('strain_friction_real' not in dataset.variables or dataset.getncattr('strain_friction_time_sample_stop') < time_sample_stop):
+                try:
+                    assert dataset.getncattr('fibre_displacements_time_sample_stop') >= time_sample_start
+                    batch_fibre_displacements_initial = Signal.load(dataset, 'fibre_displacements', {Dimension.SAMPLES.name: max(0, time_sample_start - 2)}, {Dimension.SAMPLES.name: time_sample_start})
+                except: batch_fibre_displacements_initial = None
+                
+                try:
+                    assert dataset.getncattr('projected_seismograms_time_sample_stop') >= time_sample_stop
+                    batch_projected_seismograms = Signal.load(dataset, 'projected_seismograms', {Dimension.SAMPLES.name: time_sample_start}, {Dimension.SAMPLES.name: time_sample_stop})
+                except: batch_projected_seismograms = None
+                
+                try:
+                    assert dataset.getncattr('fibre_displacements_time_sample_stop') >= time_sample_stop
+                    batch_fibre_displacements = Signal.load(dataset, 'fibre_displacements', {Dimension.SAMPLES.name: time_sample_start}, {Dimension.SAMPLES.name: time_sample_stop})
+                except: batch_fibre_displacements = None
+
+                batch_return_values = list(self.friction_strainer.strains_from_local_seismograms(
+                        path,
+                        local_seismograms = Signal.load(dataset, 'local_seismograms', {Dimension.SAMPLES.name: time_sample_start}, {Dimension.SAMPLES.name: time_sample_stop}),
+                        fibre_displacements_initial = batch_fibre_displacements_initial,
+                        projected_seismograms = batch_projected_seismograms,
+                        fibre_displacements = batch_fibre_displacements,
+                        return_projected_seismograms = batch_projected_seismograms is None,
+                        return_fibre_displacements = batch_fibre_displacements is None
+                    ))
+
+                if batch_projected_seismograms is None:
+                    batch_return_values.pop(0).save(dataset, 'projected_seismograms', {Dimension.SAMPLES.name: time_sample_start}, allow_attribute_overwrite, compression, compression_level)
+                    dataset.setncattr('projected_seismograms_time_sample_stop', time_sample_stop)
+                
+                if batch_fibre_displacements is None:
+                    batch_return_values.pop(0).save(dataset, 'fibre_displacements', {Dimension.SAMPLES.name: time_sample_start}, allow_attribute_overwrite, compression, compression_level)
+                    dataset.setncattr('fibre_displacements_time_sample_stop', time_sample_stop)
+                
+                batch_strain_friction = batch_return_values.pop(0)
+                batch_strain_friction.save(dataset, 'strain_friction', {Dimension.SAMPLES.name: time_sample_start}, allow_attribute_overwrite, compression, compression_level)
+                dataset.setncattr('strain_friction_time_sample_stop', time_sample_stop)
+
+            if self.pressure_strainer is not None and ('strain_pressure_real' not in dataset.variables or dataset.getncattr('strain_friction_time_sample_stop') < time_sample_stop):
+                    try:
+                        assert dataset.getncattr('normal_accelerations_time_sample_stop') >= time_sample_stop
+                        batch_normal_accelerations = Signal.load(dataset, 'normal_accelerations', {Dimension.SAMPLES.name: time_sample_start}, {Dimension.SAMPLES.name: time_sample_stop})
+                    except: batch_normal_accelerations = None
+                    
+                    try:
+                        assert dataset.getncattr('differential_pressures_time_sample_stop') >= time_sample_stop
+                        batch_differential_pressures = Signal.load(dataset, 'differential_pressures', {Dimension.SAMPLES.name: time_sample_start}, {Dimension.SAMPLES.name: time_sample_stop})
+                    except: batch_differential_pressures = None
+
+                    batch_return_values = list(self.pressure_strainer.strains_from_local_displacement(
+                            path,
+                            local_seismograms = Signal.load(dataset, 'local_seismograms', {Dimension.SAMPLES.name: time_sample_start}, {Dimension.SAMPLES.name: time_sample_stop}),
+                            normal_accelerations = batch_normal_accelerations,
+                            water_depths = water_depths,
+                            differential_pressures = batch_differential_pressures,
+                            return_normal_accelerations = batch_normal_accelerations is None,
+                            return_water_depths = water_depths is None,
+                            return_differential_pressures = batch_differential_pressures is None
+                        ))
+
+                    if batch_normal_accelerations is None:
+                        batch_return_values.pop(0).save(dataset, 'normal_accelerations', {Dimension.SAMPLES.name: time_sample_start}, allow_attribute_overwrite, compression, compression_level)
+                        dataset.setncattr('normal_accelerations_time_sample_stop', time_sample_stop)
+                    
+                    if water_depths is None:
+                        batch_return_values.pop(0).save(dataset, 'water_depths', allow_attribute_overwrite = allow_attribute_overwrite, compression = compression, compression_level = compression_level)
+                    
+                    if batch_differential_pressures is None:
+                        batch_return_values.pop(0).save(dataset, 'differential_pressures', {Dimension.SAMPLES.name: time_sample_start}, allow_attribute_overwrite, compression, compression_level)
+                        dataset.setncattr('differential_pressures_time_sample_stop', time_sample_stop)
+                    
+                    batch_strain_pressure = batch_return_values.pop(0)
+                    batch_strain_pressure.save(dataset, 'strain_pressure', {Dimension.SAMPLES.name: time_sample_start}, allow_attribute_overwrite, compression, compression_level)
+                    dataset.setncattr('strain_pressure_time_sample_stop', time_sample_stop)
+
+        fibre_strains = []
+        if self.friction_strainer is not None:
+            fibre_strains.append(Signal.load(dataset, 'strains_friction'))
+        if self.pressure_strainer is not None:
+            fibre_strains.append(Signal.load(dataset, 'strains_pressure'))
+        
+        return fibre_strains
+
+    @override
+    def request_fibre_strains(self,
+            path: Path,
+            duration: float = None,
+            request_batch_size: int = None,
+            worker_count: int = 1,
+            request_delay: float = 0.1,
+            timeout_initial: float = 1,
+            timeout_maximum: float = 600,
+            fibre_displacements_initial: Signal = None,
+            memory_batch_size: int = None,
+            dataset: nc.Dataset = None,
+            allow_attribute_overwrite: bool = False,
+            compression: str = 'zlib',
+            compression_level: int = 4
+        ) -> Signal:
+        """
+        Request synthetic seismograms along the path from Syngine, and calculate friction- and pressure-induced fibre strain from it.
+        Return the friction- and pressure-induced strains separately.
 
         Inputs:
-        - path [Path]: coordinates, length C
+        - path [Path]: Fibre path with C vertices
         - duration [float]: duration from the earthquake origin for which to synthesize seismograms. If None, synthesize the whole event.
-        - batch_size [int]: how many seismograms to request simultaneously; defaults to C
+        - request_batch_size [int]: how many seismograms to request simultaneously; defaults to C
         - worker_count [int]: how many Syngine requests to make at most in parallel
         - request_delay [float]: minimum delay in seconds between launching two Syngine requests
-        
+        - timeout_initial [float]: timeout in seconds to wait after a failed Syngine request, before trying again. Each failed attempt, the timeout is doubled (exponential backoff).
+        - timeout_maximum [float]: Upper bound on the exponential backoff timeout (see timeout_initial).
+        - fibre_displacements_initial [Signal]: signal containing axial fibre displacements in m before the earthquake begins, shape [C, T', 1] with time dimension T' = 2. The last element on T' corresponds to the first time sample of the earthquake. Leave None to initialise fibre displacements with zeroes. See EarthquakeFrictionStrainer for more information.
+        - memory_batch_size [int]: If None, keep all variables in memory. If not None, keep seismograms and other variables on disk, and process in batches of memory_batch_size time steps
+        - dataset [nc.Dataset]: If not None, the file on disk from which to load or save local_seismograms. Loads seismograms from file instead of generating new ones, if possible. File is not erased after the function finishes.
+        - allow_attribute_overwrite [bool]: If False, throws an error when you attempt to overwrite an existing dataset attribute on disk with a new value.
+        - compression [str]: Compression algorithm to use for saving. If None, save uncompressed data. See https://unidata.github.io/netcdf4-python/#efficient-compression-of-netcdf-variables
+        - compression_level [int]: How aggressively to compress. 0 = no compression. 1 = mild compression (fast, but large file). 9 = aggressive compression (slow, but small file)
+
         Outputs:
-        - [Signal] signal containing all three displacement components in m, shape [C, T, D] where D indexes longitudinal, latitudinal, and normal components in that order.
+        - [Signal] signal containing friction-induced fibre strain, shape [C, T, 1], if the EarthquakeFrictionStrainer was initialised.
+        - [Signal] signal containing pressure-induced fibre strain, shape [C, T, 1], if the EarthquakePressureStrainer was initialised.
         """
-        batch_size = self._local_seismograms_preprocess(path, duration, batch_size, worker_count, request_delay)
-        coordinate_batch_count, batch_coordinates, batch_coordinate_starts, batch_coordinate_stops = self._local_seismograms_build_batches(path, batch_size)
-        syngine_stream = self._local_seismograms_send_requests(duration, coordinate_batch_count, batch_coordinates, batch_coordinate_starts, batch_coordinate_stops, worker_count, request_delay)
-        displacements, sample_time = self._local_seismograms_postprocess(path, syngine_stream)
-        
-        displacements_local = Signal(
-                samples = displacements,
-                sample_rate = 1 / sample_time
-            )
+        if dataset is None or 'local_seismograms_real' not in dataset.variables:
+            logger.info("Requesting local seismograms from Syngine")
+            timeout = timeout_initial
+            local_seismograms = None
+            while local_seismograms is None:
+                try:
+                    local_seismograms = EarthquakeSynthesiser.request_local_seismograms(self, path, duration, batch_size, worker_count, request_delay)
+                except (ClientHTTPException, HTTPError, ConnectionError, Timeout):
+                    logger.warning(f"Local seismograms request failed; waiting {timeout} seconds before trying again")
+                    time.sleep(timeout)
+                    timeout = max(2 * timeout, timeout_maximum)
 
-        logger.debug("Returning local seismograms")
-        return displacements_local
+        if dataset is None:
+            logger.info("Calculating fibre strains from local seismograms in memory")
+            return self._get_fibre_strains_in_memory(path, local_seismograms, fibre_displacements_initial)
 
-    @property
-    def event(self):
-        """
-        [str] The event identifier of this earthquake.
-        """
-        return self._event
+        if 'local_seismograms_real' in dataset.variables:
+            assert dataset.variables['local_seismograms_real'].shape[0::2] == (path.vertex_count, 3) , f"local_seismograms saved in dataset must have shape [C ({path.vertex_count}), T, 3], but had shape {dataset.variables['local_seismograms_real'].shape}"
+        else:
+            logger.info(f"Saving local seismograms")
+            local_seismograms.save(dataset, 'local_seismograms', allow_attribute_overwrite = allow_attribute_overwrite, compression = compression, compression_level = compression_level)
 
-    @event.setter
-    def event(self, value):
-        raise AttributeError("Cannot change earthquake event ID after instantiation; create a new instance instead")
-
-    @property
-    def catalog(self):
-        """
-        [str] The catalog from which to retrieve this event.
-        """
-        return self._catalog
-
-    @catalog.setter
-    def catalog(self, value):
-        assert isinstance(value, str), f"catalog must be a str, but was a {type(value)}"
-        self._catalog = value
+        logger.info(f"Calculating fibre strains from local seismograms on disk")
+        return self._get_fibre_strains_on_disk(path, fibre_displacements_initial, memory_batch_size, dataset, allow_attribute_overwrite, compression, compression_level)
 
     @property
-    def datacentre(self):
+    def friction_strainer(self):
         """
-        [str] The datacentre identifier from which to fetch earthquake metadata; see https://docs.obspy.org/packages/obspy.clients.fdsn.html for a list.
+        [EarthquakeFrictionStrainer] instance that obtains fibre strain from cable-floor friction.
         """
-        return self._datacentre
+        return self._friction_strainer
 
-    @datacentre.setter
-    def datacentre(self, value):
-        assert isinstance(value, str), f"datacentre must be a str, but was a {type(value)}"
-        assert value.upper() in obspy.clients.fdsn.header.URL_MAPPINGS.keys(), f"datacentre '{value}' not available in obspy (see https://docs.obspy.org/packages/obspy.clients.fdsn.html for a list)"
-        self._datacentre = value
-    
-    @property
-    def event(self):
-        """
-        [str] The earthquake event.
-        """
-        return self._event
-
-    @event.setter
-    def event(self, value):
-        raise AttributeError("Cannot change earthquake event after instantiation; create a new instance instead")
+    @friction_strainer.setter
+    def friction_strainer(self, value):
+        raise AttributeError("Cannot change friction strainer after instantiation; create a new instance instead")
 
     @property
-    def model(self):
+    def pressure_strainer(self):
         """
-        [str] The earth model used by Syngine to synthesise seismograms.
+        [EarthquakePressureStrainer] instance that obtains fibre strain from hydrostatic pressure changes.
         """
-        return self._model
+        return self._pressure_strainer
 
-    @model.setter
-    def model(self, value):
-        raise AttributeError("Cannot change earth model after instantiation; create a new instance instead")
+    @pressure_strainer.setter
+    def pressure_strainer(self, value):
+        raise AttributeError("Cannot change pressure strainer after instantiation; create a new instance instead")

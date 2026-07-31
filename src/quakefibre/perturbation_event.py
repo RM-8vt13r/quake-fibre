@@ -19,7 +19,7 @@ class PerturbationEvent(ABC):
     def __call__(self, path: Path, *args, **kwargs):
         return self.request_perturbations(path, *args, **kwargs)
 
-    def request_fibre_strains(self, path: Path, *args, **kwargs) -> Signal:
+    def request_fibre_strains(self, path: Path, *args, **kwargs) -> tuple:
         """
         Request the material strain on each path section.
 
@@ -27,11 +27,11 @@ class PerturbationEvent(ABC):
         - path [Path]: Fibre path with C edges
         
         Outputs:
-        - [Signal] signal containing fibre strain, shape [C, T, 1].
+        - [tuple] tuple containing multiple Signals of shape [C, T, 1], representing fibre strains from one or more sources.
         """
         return None
 
-    def request_fibre_twists(self, path: Path, *args, **kwargs) -> Signal:
+    def request_fibre_twists(self, path: Path, *args, **kwargs) -> tuple:
         """
         Request the material twists on each path section.
 
@@ -39,7 +39,7 @@ class PerturbationEvent(ABC):
         - path [Path]: Fibre path with C edges
         
         Outputs:
-        - [Signal] signal containing fibre twists, shape [C, T, 1].
+        - [tuple] multiple or one Signal(s) of shape [C, T, 1], representing fibre twists from one or more sources.
         """
         return None
 
@@ -58,14 +58,16 @@ class PerturbationEvent(ABC):
         strains = self.request_fibre_strains(path, *args, **kwargs)
         twists  = self.request_fibre_twists(path, *args, **kwargs)
 
-        assert strains is None or twists is None or (strains.shape == twists.shape and strains.sample_rate == twists.sample_rate), f"Strains and twists must have the same shape and sample rate"
+        assert strains is None or twists is None or (len(strains) == len(twists) and np.all([(strain.shape == twist.shape) & (strain.sample_rate == twist.sample_rate) for strain, twist in enumerate(strains, twists)])), f"Strains and twists must have the same shape and sample rate"
+        if strains is None: strains = [None] * len(twists)
+        if twists is None:  twists = [None] * len(strains)
 
-        perturbation = Perturbation(
-                strains     = strains.samples_time[:, :, 0] if strains is not None else None,
-                twists      = twists.samples_time[:, :, 0] if twists is not None else None,
-                sample_rate = strains.sample_rate,
-                domain      = strains.domain
-            )
+        perturbations = [Perturbation(
+                strains     = strain.samples_time[:, :, 0] if strain is not None else None,
+                twists      = twist.samples_time[:, :, 0] if twist is not None else None,
+                sample_rate = strain.sample_rate,
+                domain      = strain.domain
+            ) for strain, twist in enumerate(strains, twists)]
 
-        logger.debug("Returning perturbation")
-        return perturbation
+        logger.debug("Returning perturbations")
+        return perturbations

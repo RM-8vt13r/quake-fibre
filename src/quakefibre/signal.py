@@ -28,7 +28,7 @@ class Signal:
             sample_rate: float,
             sample_axis: int = -2,
             domain: Domain = Domain.TIME,
-            carrier_wavelength: float = np.inf
+            carrier_wavelength: float = None
         ):
         """
         Create a new Signal.
@@ -38,7 +38,7 @@ class Signal:
         - sample_rate: sample rate in samples per second.
         - sample_axis [int]: the index of axis S in the shape of samples
         - domain [Domain]: domain (time or frequency) in which samples is given.
-        - carrier_wavelength [float]: carrier wavelength in nm; inf if the signal is not modulated.
+        - carrier_wavelength [float]: carrier wavelength in nm; None if the signal is not modulated.
         """
         assert isinstance(domain, (Domain, str)), f"domain must be a Domain, but was a {type(domain)}"
         if isinstance(domain, str):
@@ -171,12 +171,13 @@ class Signal:
         # 3) CUDA is not enabled -> everything is on CPU already, but may need to be converted from list to array
         return self.xp.array(array)
 
-    def save(self, dataset: nc.Dataset, step_starts: dict = {}, allow_attribute_overwrite: bool = False, compression: str = 'zlib', compression_level: int = 4) -> nc.Dataset:
+    def save(self, dataset: nc.Dataset, samples_name: str = 'samples', step_starts: dict = {}, allow_attribute_overwrite: bool = False, compression: str = 'zlib', compression_level: int = 4) -> nc.Dataset:
         """
         Save this Signal in a file as a netCDF4 Dataset
 
         Inputs:
         - dataset [nc.Dataset]: Dataset to save in.
+        - samples_name [str]: Save the Signal samples to variables '{samples_name}_real' and '{samples_name}_imaginary'. Useful when saving multiple signals of the same shape in one dataset.
         - step_starts [dict]: {dimension [int, str]: step_start [int]} pairs. For each key, treat dimension index 0 in this Signal as index step_start in the netCDF file. This allows e.g. the gradual saving of a large Signal, by appending multiple smaller Signals.
         - allow_attribute_overwrite [bool]: If False, throws an error when you attempt to overwrite an existing dataset attribute with a new value.
         - compression [str]: Compression algorithm to use for saving. If None, save uncompressed data. See https://unidata.github.io/netcdf4-python/#efficient-compression-of-netcdf-variables
@@ -190,9 +191,11 @@ class Signal:
 
         dataset_dimensions = [Dimension.DIMENSION.name + str(index + 1) for index in range(self.sample_axis_nonnegative)] + [Dimension.SAMPLES.name] + [Dimension.CHANNELS.name + str(component + 1) for component in range(-1 - self.sample_axis_negative)]
         create_dimensions(dataset, dataset_dimensions)
-        create_variables(dataset, ('samples_real', 'samples_imaginary'), 'f4', dataset.dimensions, compression, compression_level)
-        write_variable(dataset, 'samples_real', self.samples.real, step_starts)
-        write_variable(dataset, 'samples_imaginary', self.samples.imag, step_starts)
+        create_variables(dataset, f'{samples_name}_real', 'f4', dataset.dimensions, compression, compression_level)
+        write_variable(dataset, f'{samples_name}_real', self.samples.real, step_starts)
+        if self.xp.issubdtype(self.samples.dtype, self.xp.complex):
+            create_variables(dataset, f'{samples_name}_imaginary', 'f4', dataset.dimensions, compression, compression_level)
+            write_variable(dataset, f'{samples_name}_imaginary', self.samples.imag, step_starts)
         create_attributes(dataset, ('sample_rate', 'sample_axis', 'domain', 'carrier_wavelength'), (self.sample_rate, self.sample_axis_nonnegative, self.domain.name, self.carrier_wavelength), allow_attribute_overwrite)
         dataset.sync()
         
@@ -201,20 +204,25 @@ class Signal:
         return dataset
 
     @classmethod
-    def load(cls, dataset: nc.Dataset, step_starts: dict = {}, step_stops: dict = {}):
+    def load(cls, dataset: nc.Dataset, samples_name: str = 'samples', step_starts: dict = {}, step_stops: dict = {}):
         """
         Load a Signal from a netCDF4 Dataset
 
         inputs:
         - dataset [nc.Dataset]: the Dataset to load the Signal from
+        - samples_name [str]: Load the Signal samples from variables '{samples_name}_real' and '{samples_name}_imaginary'. Useful when loading from a dataset containing multiple signals.
         - step_starts [dict]: {dimension [int, str]: step_start [int]} pairs. For each key, treat dimension index 0 in this Signal as index step_start in the netCDF file. This allows the partial loading of a large Signal.
         - step_stops [dict]: {dimension [int, str]: step_stop [int]} pairs. For each key, treat dimension index -1 + 1 in this Signal as index step_stop in the netCDF file. This allows the partial loading of a large Signal.
         
         outputs:
         - [Signal]: the loaded Signal
         """
+        samples = np.array(read_variable(dataset, f'{samples_name}_real', step_starts, step_stops))
+        if f'{samples_name}_imaginary' in dataset.variables:
+            samples += 1j * np.array(read_variable(dataset, f'{samples_name}_imaginary', step_starts, step_stops))
+
         return Signal(
-                samples = np.array(read_variable(dataset, 'samples_real', step_starts, step_stops)) + 1j * np.array(read_variable(dataset, 'samples_imaginary', step_starts, step_stops)),
+                samples = samples,
                 **{key: dataset.getncattr(key) for key in dataset.ncattrs()}
             )
 
@@ -333,8 +341,9 @@ class Signal:
 
     @carrier_wavelength.setter
     def carrier_wavelength(self, value):
-        assert isinstance(value, (int, np.integer, float, np.floating)), f"New carrier_wavelength must be a float, but was {type(value)}."
-        assert value > 0, f"New carrier_wavelength must be larger than 0, but was {value}."
+        if value is not None:
+            assert isinstance(value, (int, np.integer, float, np.floating)), f"New carrier_wavelength must be a float, but was {type(value)}."
+            assert value > 0, f"New carrier_wavelength must be larger than 0, but was {value}."
         self._carrier_wavelength = value
 
     @property
@@ -342,7 +351,7 @@ class Signal:
         """
         [float] the signal carrier frequency in Hz, 0 if the signal is unmodulated.
         """
-        return 0 if self.carrier_wavelength == np.inf else sp.constants.speed_of_light / self.carrier_wavelength * 1e9
+        return 0 if self.carrier_wavelength is None else sp.constants.speed_of_light / self.carrier_wavelength * 1e9
 
     @carrier_frequency.setter
     def carrier_frequency(self, value):
