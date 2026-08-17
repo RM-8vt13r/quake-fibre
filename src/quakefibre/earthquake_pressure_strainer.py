@@ -7,10 +7,12 @@ import logging
 import numpy as np
 import obspy as op
 import obspy.taup
+# import obspy.geodetics.base
 import netCDF4 as nc
 
 from .signal import Signal
 from .path import Path
+from .utilities import mod2domain, exponential_backoff
 
 logger = logging.getLogger()
 
@@ -25,13 +27,12 @@ class EarthquakePressureStrainer:
         Required entries in parameters['EARTHQUAKE']:
         - water_sound_velocity [float]: Speed of sound through water at the ocean floor in m / s
         - water_density [float]: Water density at the seafloor in kg / m3
-        - water_depth [float]: Depth of the sea in m
+        - water_depth [float]: Depth of the sea in m, OR, DAP URL to a bathymetric map
+        - bathymetry_resolution [float]: Only required/used if water_depth is a DAP URL; resolution in km at which to request the bathymetric map, which is bilinearly interpolated to the fibre path
         - water_compressible [float]: Whether the water column is assumed compressible or not
         - pressure_strain_coefficient [float]: Coupling coefficient from pressure to strain in 1 / Pa
-        - ray_resolution [float]: EarthquakeSubmarine generates a lookup table upon creation; ray_resolution is the angle step size for this table in degrees
+        - ray_resolution [float]: EarthquakePressureStrainer generates a lookup table upon creation; ray_resolution is the angle step size for this table in degrees
         """
-        super().__init__()
-
         assert 'EARTHQUAKE'                  in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'water_sound_velocity'        in parameters['EARTHQUAKE'], "'water_sound_velocity' is missing from parameters section 'EARTHQUAKE'."
         assert 'water_density'               in parameters['EARTHQUAKE'], "'water_density' is missing from parameters section 'EARTHQUAKE'."
@@ -45,10 +46,12 @@ class EarthquakePressureStrainer:
         try:
             self._water_depth      = parameters.getfloat('EARTHQUAKE', 'water_depth')   # Depth of the sea in m
         except:
-            self._water_depth      = parameters.get('EARTHQUAKE', 'water_depth') # DAP link to bathymetric map
+            self._water_depth           = parameters.get('EARTHQUAKE', 'water_depth') # DAP link to bathymetric map
+            assert 'bathymetry_resolution' in parameters['EARTHQUAKE'], "If water_depth is a DAP link to a bathymetric map, parameter bathymetry_resolution must be defined"
+            self._bathymetry_resolution = parameters.getfloat('EARTHQUAKE', 'bathymetry_resolution')
         self._water_compressible   = parameters.getboolean('EARTHQUAKE', 'water_compressible') # Whether the water column is compressible or not
         self._pressure_strain_coefficient   = parameters.getfloat('EARTHQUAKE', 'pressure_strain_coefficient') # Strain coefficient in 1 / Pa
-        ray_resolution             = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
+        self._ray_resolution             = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
 
         for field in (
                 '_water_sound_velocity',
@@ -56,29 +59,27 @@ class EarthquakePressureStrainer:
             ):
             assert getattr(self, field) > 0, f"{field} must be >0, but was {field}"
         assert isinstance(self.water_depth, str) or self.water_depth > 0, f"water_depth must be >0, but was {self.water_depth}"
-        assert ray_resolution > 0 and ray_resolution <= 180, f"ray_resolution must be between 0 and 180, but was {ray_resolution}"
+        assert self._ray_resolution > 0 and self._ray_resolution <= 180, f"ray_resolution must be between 0 and 180, but was {self._ray_resolution}"
 
-        self._build_ray_parameter_table(ray_resolution)
+    def _build_ray_parameter_table(self):
+        if (EarthquakePressureStrainer.RAY_PARAMETERS is None or EarthquakePressureStrainer.RAY_PARAMETERS[1] - EarthquakePressureStrainer.RAY_PARAMETERS[0] > self._ray_resolution) and self.water_compressible:
+            logger.info(f"Initialising ray parameters table with resolution {self._ray_resolution} degrees")
 
-    def _build_ray_parameter_table(self, ray_resolution: float):
-        if (EarthquakeSubmarine.RAY_PARAMETERS is None or EarthquakeSubmarine.RAY_PARAMETERS[1] - EarthquakeSubmarine.RAY_PARAMETERS[0] > ray_resolution) and self.water_compressible:
-            logger.info(f"Initialising ray parameters table with resolution {ray_resolution} degrees")
-
-            EarthquakeSubmarine.RAY_ANGLES = np.append(np.arange(0, 180, ray_resolution), 180)
+            EarthquakePressureStrainer.RAY_ANGLES = np.append(np.arange(0, 180, self._ray_resolution), 180)
             
             model = self.model.split('_')[0].lower()
             taup_model = op.taup.TauPyModel(model = model if model != 'ak135f' else 'ak135')
-            EarthquakeSubmarine.RAY_PARAMETERS = []
-            for angle in EarthquakeSubmarine.RAY_ANGLES:
+            EarthquakePressureStrainer.RAY_PARAMETERS = []
+            for angle in EarthquakePressureStrainer.RAY_ANGLES:
                 travel_times = taup_model.get_travel_times(
                         source_depth_in_km = self.event.preferred_origin().depth / 1000,
                         distance_in_degree = angle,
                     )
                 travel_time = min(travel_times, key = lambda x: x.time)
                 ray_parameter = travel_time.ray_param_sec_degree / op.geodetics.degrees2kilometers(1000) # s / m
-                EarthquakeSubmarine.RAY_PARAMETERS.append(ray_parameter)
+                EarthquakePressureStrainer.RAY_PARAMETERS.append(ray_parameter)
 
-            EarthquakeSubmarine.RAY_PARAMETERS = np.array(EarthquakeSubmarine.RAY_PARAMETERS)
+            EarthquakePressureStrainer.RAY_PARAMETERS = np.array(EarthquakePressureStrainer.RAY_PARAMETERS)
 
     def get_normal_accelerations(self,
                 path: Path,
@@ -95,7 +96,7 @@ class EarthquakePressureStrainer:
         - [Signal] signal containing normal seafloor acceleration per path edge in m / s2, shape [C-1, T, 1].
         """
         normal_displacements = np.zeros(shape = (path.edge_count, local_seismograms.shape[1] + 2, 1))
-        normal_displacements[:, 1:-1] = local_seismograms.samples_time[:, :, 2, None]
+        normal_displacements[:, 1:-1] = (local_seismograms.samples_time[:-1, :, 2, None] + local_seismograms.samples_time[1:, :, 2, None]) / 2
         normal_accelerations = Signal(
             samples = (normal_displacements[:, :-2] - 2 * normal_displacements[:, 1:-1] + normal_displacements[:, 2:]) * local_seismograms.sample_rate ** 2,
             sample_rate = local_seismograms.sample_rate
@@ -104,8 +105,34 @@ class EarthquakePressureStrainer:
         logger.debug("Returning normal accelerations")
         return normal_accelerations
 
+    def _water_depth_from_bathymetry(self, path):
+        # water_depths = np.full(path.lengths.shape, None, dtype = float)
+        with nc.Dataset(self.water_depth, 'r') as bathymetric_map:
+        #     for index, (latitude, longitude) in enumerate(path.centre_coordinates):
+        #         logger.info(f"Obtained bathymetry for coordinate {index} of {path.edge_count}")
+        #         water_depths[index] = bathymetric_map.variables['elevation'][latitude, longitude]
+        
+            longitude_step  = int(np.floor(self.bathymetry_resolution_degrees / bathymetric_map.getncattr('geospatial_lon_resolution')))
+            longitude_start = int(np.floor((np.min(path.longitudes) - bathymetric_map.getncattr('geospatial_lon_min')) / bathymetric_map.getncattr('geospatial_lon_resolution')))
+            longitude_stop  = int(np.ceil((np.max(path.longitudes)  - bathymetric_map.getncattr('geospatial_lon_min')) / bathymetric_map.getncattr('geospatial_lon_resolution'))) + longitude_step
+            latitude_step   = int(np.floor(self.bathymetry_resolution_degrees / bathymetric_map.getncattr('geospatial_lat_resolution')))
+            latitude_start  = int(np.floor((np.min(path.latitudes) - bathymetric_map.getncattr('geospatial_lat_min')) / bathymetric_map.getncattr('geospatial_lat_resolution')))
+            latitude_stop   = int(np.ceil((np.max(path.latitudes)  - bathymetric_map.getncattr('geospatial_lat_min')) / bathymetric_map.getncattr('geospatial_lat_resolution'))) + latitude_step
+            
+            grid_longitudes = range(longitude_start, longitude_stop, longitude_step) * bathymetric_map.getncattr('geospatial_lon_resolution') + bathymetric_map.getncattr('geospatial_lon_min')
+            grid_latitudes  = range(latitude_start, latitude_stop, latitude_step) * bathymetric_map.getncattr('geospatial_lat_resolution') + bathymetric_map.getncattr('geospatial_lat_min')
+            grid = bathymetric_map.variables['elevation'][latitude_start:latitude_stop:latitude_step, longitude_start:longitude_stop:longitude_step]
+
+            # Bilinear interpolation in two steps
+            water_depths = np.array([np.interp(path.centre_longitudes, grid_longitudes, grid[grid_latitude_index]) for grid_latitude_index in range(len(grid_latitudes))]) # [grid lat, grid lon] -> [grid lat, path lon]
+            water_depths = np.array([np.interp(path.centre_latitudes[edge_index], grid_latitudes, water_depths[:, edge_index]) for edge_index in range(path.edge_count)]) # [grid lat, path lon] -> [path lat, path lon]
+
+        return Signal(water_depths[:, None, None], 1)
+
     def request_water_depths(self,
-                path: Path
+                path: Path,
+                timeout_initial: str = None,
+                timeout_maximum: str = None
             ) -> Signal:
         """
         Interpreting longitudes and latitudes as chronological path coordinates, obtain seafloor depths at each edge center of this path.
@@ -120,12 +147,14 @@ class EarthquakePressureStrainer:
         if not isinstance(self.water_depth, str):
             return Signal(np.full((*path.lengths.shape, 1, 1), self.water_depth), 1)
 
-        water_depths = np.full(path.lengths.shape, None, dtype = float)
-        with nc.Dataset(self.water_depth, 'r') as bathymetric_map:
-            for index, (latitude, longitude) in enumerate(path.centre_coordinates):
-                water_depths[index] = bathymetric_map.variables['elevation'][latitude, longitude]
-
-        return Signal(water_depths[:, None, None], 1)
+        return exponential_backoff(
+                self._water_depth_from_bathymetry,
+                (path,),
+                timeout_initial,
+                timeout_maximum,
+                (OSError,),
+                "Bathymetric map request failed; waiting {} seconds before trying again"
+            )
 
     def get_differential_pressures(self,
                 path: Path,
@@ -149,8 +178,11 @@ class EarthquakePressureStrainer:
         )
 
         if self.water_compressible:
+            if EarthquakePressureStrainer.RAY_ANGLES is None or EarthquakePressureStrainer.RAY_PARAMETERS is None or EarthquakePressureStrainer.RAY_PARAMETERS[1] - EarthquakePressureStrainer.RAY_PARAMETERS[0] > self._ray_resolution:
+                self._build_ray_parameter_table()
+
             distance_angles = op.geodetics.base.locations2degrees(path.centre_latitudes, path.centre_longitudes, self.event.preferred_origin().latitude, self.event.preferred_origin().longitude)
-            ray_parameters  = np.interp(distance_angles, EarthquakeSubmarine.RAY_ANGLES, EarthquakeSubmarine.RAY_PARAMETERS)
+            ray_parameters  = np.interp(distance_angles, EarthquakePressureStrainer.RAY_ANGLES, EarthquakePressureStrainer.RAY_PARAMETERS)
 
             constants = np.sqrt(1 - ray_parameters ** 2 * self.water_sound_velocity ** 2)[:, None, None]
             np.divide(
@@ -163,7 +195,7 @@ class EarthquakePressureStrainer:
         logger.debug("Returning differential pressures")
         return differential_pressures
 
-    def get_fibre_strains(self,
+    def get_fibre_strains_pressure(self,
                 differential_pressures: Signal
             ) -> Signal:
         """
@@ -207,11 +239,10 @@ class EarthquakePressureStrainer:
         - return_differential_pressures [bool]: if True, return the obtained differential pressures in Pa.
 
         Outputs:
-        - [list or Signal] List of returned Signals in the following order:
-          1. [Signal] if return_normal_accelerations is True, the obtained normal accelerations in m/s2, shape [C-1, T, 1].
-          2. [Signal] if return_water_depths is True, the obtained water depths in m, shape [C-1, 1, 1].
-          3. [Signal] if return_differential_pressures is True, the obtained differential pressures in Pa, shape [C-1, T, 1].
-          4. [Signal] the obtained fibre strains, shape [C-1, T, 1].
+        - [Signal] if return_normal_accelerations is True, the obtained normal accelerations in m/s2, shape [C-1, T, 1].
+        - [Signal] if return_water_depths is True, the obtained water depths in m, shape [C-1, 1, 1].
+        - [Signal] if return_differential_pressures is True, the obtained differential pressures in Pa, shape [C-1, T, 1].
+        - [Signal] the obtained fibre strains, shape [C-1, T, 1].
         """
         return_list = []
 
@@ -232,7 +263,7 @@ class EarthquakePressureStrainer:
         else:
             del water_depths
 
-        fibre_strains = self.get_fibre_strains(differential_pressures)
+        fibre_strains = self.get_fibre_strains_pressure(differential_pressures)
         if return_differential_pressures:
             return_list.append(differential_pressures)
         else:
@@ -263,6 +294,28 @@ class EarthquakePressureStrainer:
     @water_depth.setter
     def water_depth(self, value):
         raise AttributeError("Cannot change water depth after instantiation; create a new instance instead")
+
+    @property
+    def bathymetry_resolution(self):
+        """
+        [float] The resolution in km at which to load the bathymetric map, if self.water_depth is a DAP link. Else, None
+        """
+        return self._bathymetry_resolution if isinstance(self.water_depth, str) else None
+
+    @bathymetry_resolution.setter
+    def bathymetry_resolution(self, value):
+        raise AttributeError("Cannot change bathymetry resolution after instantiation; create a new instance instead")
+
+    @property
+    def bathymetry_resolution_degrees(self):
+        """
+        [float] The resolution in degrees at which to load the bathymetric map, if self.water_depth is a DAP link. Else, None
+        """
+        return op.geodetics.base.kilometers2degrees(self._bathymetry_resolution) if self.bathymetry_resolution is not None else None
+
+    @bathymetry_resolution_degrees.setter
+    def bathymetry_resolution_degrees(self, value):
+        raise AttributeError("Cannot change bathymetry resolution after instantiation; create a new instance instead")
 
     @property
     def water_density(self):

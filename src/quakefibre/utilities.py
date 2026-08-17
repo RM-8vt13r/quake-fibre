@@ -1,6 +1,8 @@
 """
 Utilities for use in optical fibre modelling.
 """
+import time
+
 import numpy as np
 try:
     import cupy as cp
@@ -79,3 +81,48 @@ def linear2dB(value: (float, np.ndarray), gain: Gain = Gain.AMPLITUDE):
     """
     xp = np if isinstance(value, (np.ndarray, int, np.integer, float, np.floating)) else cp
     return (20 if gain == Gain.AMPLITUDE else 10) * xp.log10(value)
+
+def mod2domain(value: (float, np.ndarray), minimum: float, maximum: float, divisor: (float, np.ndarray) = None):
+    """
+    Add or subtract a divisor to/from value until it falls in the range between minimum and maximum.
+
+    Inputs:
+    - value [float]: The value to add to or subtract from
+    - minimum [float]: Start of the range to end up in
+    - maximum [float]: End of the range to end up in
+    - divisor [float]: How much to add or subtract per step. Leave None to default to maximum - minimum
+
+    Outputs:
+    - [float] value with divisor added or subtracted until it feel in the minimum/maximum range
+    """
+    assert minimum < maximum, f"minimum must be < maximum, but they were {minimum} and {maximum}"
+    if divisor is None:
+        divisor = maximum - minimum
+    return (value - minimum) % divisor + minimum
+
+def exponential_backoff(function, parameters: tuple, timeout_initial: float, timeout_maximum: float, allowed_exceptions: tuple = (Exception,), timeout_message: str = None):
+    """
+    Try to execute a function. If it raises an exception, wait some time and try again. Each time this happens, double the waiting time until some maximum.
+
+    Inputs:
+    - function: the function handle to execute
+    - parameters [tuple]: parameters to pass to the function
+    - timeout_initial [float]: time in seconds to wait initially if the function fails, before trying again
+    - timeout_maximum [float]: maximum waiting time in seconds that can be reached by doubling the waiting time repeatedly
+    - allowed_exceptions [tuple]: If function raises an Exception type from this tuple, double the timeout and try again. If it raises another Exception type, don't try again but raise this error
+    - timeout_message [str]: Message to print when waiting before trying again. Should have an field ("{}") to be filled with the waiting time. For example: "Function failed, waiting {} seconds before trying again"
+
+    Outputs:
+    - The result of function(parameters)
+    """
+    timeout = timeout_initial
+    while True:
+        try:
+            return function(*parameters)
+        except allowed_exceptions as e:
+            if timeout_initial is None or timeout_maximum is None:
+                raise e
+            if timeout_message is not None:
+                logger.warning(timeout_message.format(timeout))
+            time.sleep(timeout)
+            timeout = min(2 * timeout, timeout_maximum)

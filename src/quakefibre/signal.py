@@ -121,6 +121,68 @@ class Signal:
         other.to_device(other_device)
         return False
 
+    def __getitem__(self, index):
+        """
+        Return a new Signal that indexes this Signal's samples on the sample axis in the currently active (Time or Frequency) domain.
+        Note that all other metadata (e.g. sample rate) are kept the same.
+
+        Inputs:
+        - index [int, slice]: The index or indices at which to sample the sample axis.
+
+        Output:
+        - [Signal]: The sampled Signal.
+        """
+        return Signal(
+                samples = self.samples[..., index, *(slice(None),) * -(self.sample_axis_negative + 1)],
+                sample_rate = self.sample_rate,
+                sample_axis = self.sample_axis,
+                domain = self.domain,
+                carrier_wavelength = self.carrier_wavelength
+            )
+
+    def append(self, signal, domain: Domain = None):
+        """
+        Append a signal's samples to this signal along the sample axis in this signal's domain (TIME or FREQUENCY).
+
+        Inputs:
+        - signal [Signal]: The signal to append.
+        - domain [Domain]: In what domain (TIME or FREQUENCY) to append the samples.
+        """
+        assert self.xp.isclose(self.sample_rate, signal.sample_rate), f"signals' sample rates must match, but were {self.sample_rate} and {signal.sample_rate}"
+        assert self.sample_axis_nonnegative == signal.sample_axis_nonnegative, f"signals' sample axes must match, but were {self.sample_axis_nonnegative} and {signal.sample_axis_nonnegative}"
+        assert self.shape[:self.sample_axis_negative] == signal.shape[:signal.sample_axis_negative], f"signals must have the same shapes beside their sample axes, but had shapes {self.shape} and {signal.shape}"
+        assert self.shape[self.sample_axis_nonnegative+1:] == signal.shape[signal.sample_axis_nonnegative+1:], f"signals must have the same shapes beside their sample axes, but had shapes {self.shape} and {signal.shape}"
+        assert self.xp.isclose(self.carrier_wavelength, signal.carrier_wavelength), f"signals' carrier wavelengths must match, but were {self.carrier_wavelength} and {signal.carrier_wavelength}"
+
+        original_domain = self.domain
+        if domain is not None:
+            self.to_domain(domain)
+
+        signal.to_device(self.device)
+        signal.to_domain(self.domain)
+
+        self.samples = self.xp.concatenate([self.samples, signal.samples], axis = signal.sample_axis)
+
+        if domain is not None:
+            self.to_domain(original_domain)
+
+    @classmethod
+    def concatenate(cls, signal1, signal2, domain: Domain = None):
+        """
+        Append signal2 to signal1 along the sample axis in signal1's domain (TIME or FREQUENCY), and return the result as a new Signal.
+
+        Inputs:
+        - signal1 [Signal]: The signal to append to.
+        - signal2 [Signal]: The signal to append.
+        - domain [Domain]: In what domain (TIME or FREQUENCY) to concatenate the samples.
+
+        Outputs:
+        - [Signal]: The resulting signal
+        """
+        signal = signal1.copy()
+        signal.append(signal2)
+        return signal
+
     def to_device(self, device: Device) -> None:
         """
         Move this signal into CPU or GPU memory.
@@ -171,13 +233,12 @@ class Signal:
         # 3) CUDA is not enabled -> everything is on CPU already, but may need to be converted from list to array
         return self.xp.array(array)
 
-    def save(self, dataset: nc.Dataset, samples_name: str = 'samples', step_starts: dict = {}, allow_attribute_overwrite: bool = False, compression: str = 'zlib', compression_level: int = 4) -> nc.Dataset:
+    def save(self, dataset: nc.Dataset, step_starts: dict = {}, allow_attribute_overwrite: bool = False, compression: str = 'zlib', compression_level: int = 4) -> nc.Dataset:
         """
         Save this Signal in a file as a netCDF4 Dataset
 
         Inputs:
         - dataset [nc.Dataset]: Dataset to save in.
-        - samples_name [str]: Save the Signal samples to variables '{samples_name}_real' and '{samples_name}_imaginary'. Useful when saving multiple signals of the same shape in one dataset.
         - step_starts [dict]: {dimension [int, str]: step_start [int]} pairs. For each key, treat dimension index 0 in this Signal as index step_start in the netCDF file. This allows e.g. the gradual saving of a large Signal, by appending multiple smaller Signals.
         - allow_attribute_overwrite [bool]: If False, throws an error when you attempt to overwrite an existing dataset attribute with a new value.
         - compression [str]: Compression algorithm to use for saving. If None, save uncompressed data. See https://unidata.github.io/netcdf4-python/#efficient-compression-of-netcdf-variables
@@ -191,12 +252,27 @@ class Signal:
 
         dataset_dimensions = [Dimension.DIMENSION.name + str(index + 1) for index in range(self.sample_axis_nonnegative)] + [Dimension.SAMPLES.name] + [Dimension.CHANNELS.name + str(component + 1) for component in range(-1 - self.sample_axis_negative)]
         create_dimensions(dataset, dataset_dimensions)
-        create_variables(dataset, f'{samples_name}_real', 'f4', dataset.dimensions, compression, compression_level)
-        write_variable(dataset, f'{samples_name}_real', self.samples.real, step_starts)
-        if self.xp.issubdtype(self.samples.dtype, self.xp.complex):
-            create_variables(dataset, f'{samples_name}_imaginary', 'f4', dataset.dimensions, compression, compression_level)
-            write_variable(dataset, f'{samples_name}_imaginary', self.samples.imag, step_starts)
-        create_attributes(dataset, ('sample_rate', 'sample_axis', 'domain', 'carrier_wavelength'), (self.sample_rate, self.sample_axis_nonnegative, self.domain.name, self.carrier_wavelength), allow_attribute_overwrite)
+        create_variables(dataset, f'samples_real', 'f4', dataset.dimensions, compression, compression_level)
+        write_variable(dataset, f'samples_real', self.samples.real, step_starts)
+        if self.xp.issubdtype(self.samples.dtype, np.complexfloating):
+            create_variables(dataset, f'samples_imaginary', 'f4', dataset.dimensions, compression, compression_level)
+            write_variable(dataset, f'samples_imaginary', self.samples.imag, step_starts)
+
+        attribute_names = ['sample_rate', 'sample_axis', 'domain']
+        attribute_values = [self.sample_rate, self.sample_axis_nonnegative, self.domain.name]
+        if self.carrier_wavelength is not None:
+            attribute_names.append('carrier_wavelength')
+            attribute_values.append(self.carrier_wavelength)
+
+        for attribute_name, attribute_value in zip(attribute_names, attribute_values):
+            if allow_attribute_overwrite or attribute_name not in dataset.ncattrs():
+                create_attributes(dataset, [attribute_name], [attribute_value], allow_attribute_overwrite)
+            else:
+                if isinstance(attribute_value, (np.number)):
+                    assert np.isclose(dataset.getncattr(attribute_name), attribute_value), f"Tried to save signal to a dataset with mismatching attributes"
+                else:
+                    assert dataset.getncattr(attribute_name) == attribute_value, f"Tried to save signal to a dataset with mismatching attributes"
+    
         dataset.sync()
         
         self.to_device(original_device)
@@ -204,22 +280,21 @@ class Signal:
         return dataset
 
     @classmethod
-    def load(cls, dataset: nc.Dataset, samples_name: str = 'samples', step_starts: dict = {}, step_stops: dict = {}):
+    def load(cls, dataset: nc.Dataset, step_starts: dict = {}, step_stops: dict = {}):
         """
         Load a Signal from a netCDF4 Dataset
 
         inputs:
         - dataset [nc.Dataset]: the Dataset to load the Signal from
-        - samples_name [str]: Load the Signal samples from variables '{samples_name}_real' and '{samples_name}_imaginary'. Useful when loading from a dataset containing multiple signals.
         - step_starts [dict]: {dimension [int, str]: step_start [int]} pairs. For each key, treat dimension index 0 in this Signal as index step_start in the netCDF file. This allows the partial loading of a large Signal.
         - step_stops [dict]: {dimension [int, str]: step_stop [int]} pairs. For each key, treat dimension index -1 + 1 in this Signal as index step_stop in the netCDF file. This allows the partial loading of a large Signal.
         
         outputs:
         - [Signal]: the loaded Signal
         """
-        samples = np.array(read_variable(dataset, f'{samples_name}_real', step_starts, step_stops))
-        if f'{samples_name}_imaginary' in dataset.variables:
-            samples += 1j * np.array(read_variable(dataset, f'{samples_name}_imaginary', step_starts, step_stops))
+        samples = np.array(read_variable(dataset, f'samples_real', step_starts, step_stops))
+        if f'samples_imaginary' in dataset.variables:
+            samples = samples.astype(complex) + 1j * np.array(read_variable(dataset, f'samples_imaginary', step_starts, step_stops))
 
         return Signal(
                 samples = samples,

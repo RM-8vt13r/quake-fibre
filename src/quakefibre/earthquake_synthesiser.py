@@ -2,6 +2,7 @@
 A class that requests synthetic earthquake-induced ground displacements along a path on the earth using Syngine.
 """
 from configparser import ConfigParser
+from requests import HTTPError, ConnectionError, Timeout
 import logging
 
 import numpy as np
@@ -13,6 +14,7 @@ from obspy.clients.base import ClientHTTPException
 from .signal import Signal
 from .path import Path
 from .thread_pool_executor import ThreadPoolExecutor
+from .utilities import exponential_backoff
 
 logger = logging.getLogger()
 
@@ -27,8 +29,6 @@ class EarthquakeSynthesiser:
         - datacentre [str]: Identifier of the datacentre from which to download the event; see https://docs.obspy.org/packages/obspy.clients.fdsn.html
         - model [str]: Earth model for Syngine to use from https://ds.iris.edu/ds/products/syngine/#earth. The model dictates at what depth seismograms are synthesised (usually the ocean floor or surface)
         """
-        super().__init__()
-        
         assert 'EARTHQUAKE' in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'event' in parameters['EARTHQUAKE'], "'event' is missing from parameters section 'EARTHQUAKE'."
         assert 'catalog' in parameters['EARTHQUAKE'], "'catalog' is missing from parameters section 'EARTHQUAKE'."
@@ -237,7 +237,7 @@ class EarthquakeSynthesiser:
 
         return syngine_stream
 
-    def _local_seismograms_postprocess(self, seismogram_count: int, syngine_stream: list):
+    def _local_seismograms_postprocess(self, path: Path, syngine_stream: list):
         """
         Part of request_local_seismograms() that verifies and structures the data obtained from Syngine.
         """
@@ -247,8 +247,8 @@ class EarthquakeSynthesiser:
         times = syngine_stream[0].times()
         assert np.allclose(np.diff(times), sample_time), f"Syngine returned a non-uniform times array"
 
-        displacements = np.zeros(shape = (seismogram_count, len(times), 3), dtype = float)
-        for receiver_index in range(seismogram_count):
+        displacements = np.zeros(shape = (path.vertex_count, len(times), 3), dtype = float)
+        for receiver_index in range(path.vertex_count):
             assert syngine_stream[3 * receiver_index + 2].id.endswith('MXE'), f"syngine_stream receiver {receiver_index + 1} trace 2 must represent west-east displacement, but doesn't"
             assert syngine_stream[3 * receiver_index + 2].times().shape == times.shape and np.all(syngine_stream[3 * receiver_index + 2].times() == times), f"Receiver {receiver_index + 1} west-east trace times must be the same as receiver 1 normal trace times, but weren't"
             displacements[receiver_index, :, 0] = syngine_stream[3 * receiver_index + 2].data
@@ -270,7 +270,9 @@ class EarthquakeSynthesiser:
                 duration: float = None,
                 batch_size: int = None,
                 worker_count: int = 1,
-                request_delay: float = 0.1
+                request_delay: float = 0.1,
+                timeout_initial: float = None,
+                timeout_maximum: float = None
             ) -> (Path, Signal):
         """
         Request seismograms from Syngine at specified coordinates, on the local (longitude, latitude, normal) axes at each coordinate.
@@ -281,13 +283,24 @@ class EarthquakeSynthesiser:
         - batch_size [int]: how many seismograms to request simultaneously; defaults to C
         - worker_count [int]: how many Syngine requests to make at most in parallel
         - request_delay [float]: minimum delay in seconds between launching two Syngine requests
+        - timeout_initial [float]: timeout in seconds to wait after a failed Syngine request, before trying again. Each failed attempt, the timeout is doubled (exponential backoff).
+        - timeout_maximum [float]: Upper bound on the exponential backoff timeout (see timeout_initial).
         
         Outputs:
         - [Signal] signal containing all three displacement components in m, shape [C, T, D] where D indexes longitudinal, latitudinal, and normal components in that order.
         """
         batch_size = self._local_seismograms_preprocess(path, duration, batch_size, worker_count, request_delay)
         coordinate_batch_count, batch_coordinates, batch_coordinate_starts, batch_coordinate_stops = self._local_seismograms_build_batches(path, batch_size)
-        syngine_stream = self._local_seismograms_send_requests(duration, coordinate_batch_count, batch_coordinates, batch_coordinate_starts, batch_coordinate_stops, worker_count, request_delay)
+        
+        syngine_stream = exponential_backoff(
+                self._local_seismograms_send_requests,
+                (duration, coordinate_batch_count, batch_coordinates, batch_coordinate_starts, batch_coordinate_stops, worker_count, request_delay),
+                timeout_initial,
+                timeout_maximum,
+                (ClientHTTPException, HTTPError, ConnectionError, Timeout),
+                "Local seismograms request failed; waiting {} seconds before trying again"
+            )
+
         displacements, sample_time = self._local_seismograms_postprocess(path, syngine_stream)
         
         local_seismograms = Signal(

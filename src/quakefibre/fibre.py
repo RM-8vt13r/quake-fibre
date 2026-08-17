@@ -414,8 +414,8 @@ class Fibre(ABC):
         perturbations_sample_masks      = signal.xp.zeros(shape = (len(perturbations), len(perturbations_sample_times)), dtype = bool) # [P, B]
         perturbations_sample_indices    = signal.xp.zeros_like(perturbations_sample_masks, dtype = int) # [P, B]
         for index, perturbation in enumerate(perturbations):
-            perturbations_sample_masks[index]      = (perturbations_sample_times >= perturbation.start_time) & (perturbations_sample_times < perturbation.start_time + perturbation.duration)
-            perturbations_sample_indices[index]    = signal.xp.floor((perturbations_sample_times - perturbation.start_time) * perturbation.sample_rate).astype(int)
+            perturbations_sample_masks[index]   = (perturbations_sample_times >= perturbation.start_time) & (perturbations_sample_times < perturbation.start_time + perturbation.duration)
+            perturbations_sample_indices[index] = signal.xp.floor((perturbations_sample_times - perturbation.start_time) * perturbation.sample_rate).astype(int)
         
         return perturbations_sample_masks, perturbations_sample_indices
 
