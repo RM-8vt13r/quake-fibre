@@ -156,8 +156,8 @@ def obtain_local_seismograms(model, configuration):
 
     if 'seismograms' in arguments:
         seismograms_dataset = nc.Dataset(arguments.seismograms, 'a')
-        if 'local_seismograms' in seismograms_dataset.groups:
-            local_seismograms_dataset = seismograms_dataset.groups['local_seismograms']
+        local_seismograms_dataset = seismograms_dataset.groups['local_seismograms']
+        if 'samples_real' in local_seismograms_dataset.variables:
             return [seismograms_dataset, None, local_seismograms_dataset.variables['samples_real'].shape[local_seismograms_dataset.getncattr('sample_axis')]]
 
     logger.info("Obtaining fibre strains")
