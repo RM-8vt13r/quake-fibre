@@ -126,7 +126,7 @@ def create_simulator(configuration):
         with nc.Dataset(arguments.fibre, 'r') as fibre_dataset:
             fibre = FibreCNLSE.load(fibre_dataset)
     else:
-        fibre = FibreCNLSE(parameters)
+        fibre = FibreCNLSE(parameters, arguments.timeout_initial, arguments.timeout_maximum)
         if write_fibre:
             logger.info("Saving fibre")
             with nc.Dataset(arguments.fibre, 'w') as fibre_dataset:

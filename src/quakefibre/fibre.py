@@ -7,6 +7,7 @@ import json
 import logging
 import sys
 from abc import ABC, abstractmethod
+from requests import HTTPError, ConnectionError, Timeout
 
 from tqdm import tqdm
 import numpy as np
@@ -20,7 +21,7 @@ import obspy as op
 import refractiveindex
 
 from .constants import Device, Domain, Dimension, ModulusModel, Gain
-from .utilities import dB2linear
+from .utilities import dB2linear, exponential_backoff
 from .signal import Signal
 from .perturbation import Perturbation
 from .path import Path
@@ -37,7 +38,7 @@ class Fibre(ABC):
     Chromatic dispersion, the Kerr effect, attenuation, EDFA noise, and polarisation-dependent loss are neglected, and slow polarisation mode dispersion drift are not implemented.
     External perturbations can be modelled as a change in differential phase or major birefringence axes orientations.
     """
-    def __init__(self, parameters: ConfigParser):
+    def __init__(self, parameters: ConfigParser, timeout_initial = None, timeout_maximum = None):
         """
         Instantiate multiple fibre channels for simultaneous propagation.
 
@@ -56,6 +57,10 @@ class Fibre(ABC):
         - realisation_count [int]:              Number of fibre realisations with different distributed polarisation mode dispersion.
         - photoelasticity [float]:              Fibre photoelasticity.
         - modulus_model [str]:                  Method (FIXED or RANDOM) to generate polarisation mode dispersion realisations.
+        
+        Other inputs:
+        - timeout_initial [float]: time in seconds to wait initially if requesting the refractive index database fails, before trying again
+        - timeout_maximum [float]: maximum waiting time in seconds that can be reached by doubling timeout_initial repeatedly
         """
         logger.info("Creating fibre")
 
@@ -92,11 +97,14 @@ class Fibre(ABC):
         self._realisation_count            = int(parameters.getfloat('FIBRE', 'realisation_count'))
         self._photoelasticity              = parameters.getfloat('FIBRE', 'photoelasticity')
         self._modulus_model                = ModulusModel[parameters.get('FIBRE', 'modulus_model')]
-        self._material                     = refractiveindex.RefractiveIndexMaterial(
-            shelf = 'glass',
-            book  = 'fused_silica',
-            page  = 'Malitson'
-        )
+        self._material                     = exponential_backoff(
+                refractiveindex.RefractiveIndexMaterial,
+                {shelf: 'glass', book: 'fused_silica', page: 'Malitson'},
+                timeout_initial,
+                timeout_maximum,
+                (HTTPError, ConnectionError, Timeout),
+                "Refractive index database request failed; waiting {} seconds before trying again"
+            )
 
         for field in (
                 '_correlation_length',

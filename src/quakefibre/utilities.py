@@ -100,7 +100,7 @@ def mod2domain(value: (float, np.ndarray), minimum: float, maximum: float, divis
         divisor = maximum - minimum
     return (value - minimum) % divisor + minimum
 
-def exponential_backoff(function, parameters: tuple, timeout_initial: float, timeout_maximum: float, allowed_exceptions: tuple = (Exception,), timeout_message: str = None):
+def exponential_backoff(function, parameters: (tuple, dict), timeout_initial: float, timeout_maximum: float, allowed_exceptions: tuple = (Exception,), timeout_message: str = None):
     """
     Try to execute a function. If it raises an exception, wait some time and try again. Each time this happens, double the waiting time until some maximum.
 
@@ -115,10 +115,15 @@ def exponential_backoff(function, parameters: tuple, timeout_initial: float, tim
     Outputs:
     - The result of function(parameters)
     """
+    assert isinstance(parameters, (list, tuple, dict)), f"parameters must be list, tuple or dict, but was {type(parameters)}"
+    
     timeout = timeout_initial
     while True:
         try:
-            return function(*parameters)
+            if isinstance(parameters, (list, tuple)):
+                return function(*parameters)
+            else:
+                return function(**parameters)
         except allowed_exceptions as e:
             if timeout_initial is None or timeout_maximum is None:
                 raise e
