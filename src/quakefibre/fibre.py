@@ -99,7 +99,7 @@ class Fibre(ABC):
         self._modulus_model                = ModulusModel[parameters.get('FIBRE', 'modulus_model')]
         self._material                     = exponential_backoff(
                 refractiveindex.RefractiveIndexMaterial,
-                {shelf: 'glass', book: 'fused_silica', page: 'Malitson'},
+                {'shelf': 'glass', 'book': 'fused_silica', 'page': 'Malitson'},
                 timeout_initial,
                 timeout_maximum,
                 (HTTPError, ConnectionError, Timeout),
