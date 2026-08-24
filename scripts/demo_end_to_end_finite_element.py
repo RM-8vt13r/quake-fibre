@@ -180,11 +180,14 @@ def obtain_local_seismograms(model, configuration):
     return [None, local_seismograms, local_seismograms_sample_count]
 
 def batch_inputs_from_disk(seismograms_dataset, time_start_index, time_stop_index, input_names, state_names, strain_names):
+    iteration_processed = True
     for strain_name in strain_names:
-        if 'strains' in seismograms_dataset.groups[strain_name].variables and \
-                seismograms_dataset.groups[strain_name].variables['strains'].shape[-1] >= time_stop_index:
+        if 'strains' not in seismograms_dataset.groups[strain_name].variables or \
+                seismograms_dataset.groups[strain_name].variables['strains'].shape[-1] < time_stop_index:
+            iteration_processed = False
             break
-    else:
+    
+    if iteration_processed:
         return None, None # This iteration was already processed and saved on a previous run
 
     batch_inputs = {}
