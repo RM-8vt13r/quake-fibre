@@ -345,8 +345,19 @@ def propagate_signal(perturbations, seismograms, model, configuration):
 
         # Interpolate the perturbation from the sparse earthquake path to the dense fibre path
         if 'seismograms' in arguments:
-            earthquake_step_start = max(np.argwhere(earthquake_path.positions[:-1] > fibre.step_path.positions[step_start])[0, 0] - 1, 0)
-            earthquake_step_stop  = min(np.argwhere(earthquake_path.positions[1:]  < fibre.step_path.positions[step_stop + 1])[-1, 0] + 1, earthquake_path.edge_count)
+            # earthquake_step_start = max(np.argwhere(earthquake_path.positions[:-1] > fibre.step_path.positions[step_start])[0, 0] - 1, 0)
+            # earthquake_step_stop  = min(np.argwhere(earthquake_path.positions[1:]  < fibre.step_path.positions[step_stop + 1])[-1, 0] + 1, earthquake_path.edge_count)
+
+            # earthquake_step_start_candidates = np.argwhere(earthquake_path.positions[1:]  <= fibre.step_path.positions[step_start])
+            # earthquake_step_start = earthquake_step_start_candidates[-1, 0]  if len(earthquake_step_start_candidates) > 0 else 0
+            # earthquake_step_end_candidates   = np.argwhere(earthquake_path.positions[:-1] >= fibre.step_path.positions[step_stop])
+            # earthquake_step_stop  = earthquake_step_end_candidates[0, 0] + 1 if len(earthquake_step_end_candidates)   > 0 else earthquake_path.edge_count
+
+            earthquake_step_start_candidates = np.argwhere(earthquake_path.centre_positions  <= fibre.step_path.centre_positions[step_start])
+            earthquake_step_start = earthquake_step_start_candidates[-1, 0] if len(earthquake_step_start_candidates) > 0 else 0
+            earthquake_step_end_candidates   = np.argwhere(earthquake_path.centre_positions >= fibre.step_path.centre_positions[step_stop - 1])
+            earthquake_step_end   = earthquake_step_end_candidates[0, 0]    if len(earthquake_step_end_candidates)   > 0 else earthquake_path.edge_count - 1
+            earthquake_step_stop  = earthquake_step_end + 1
             perturbations = []
             for strain_name in ['strains_friction', 'strains_pressure']:
                 if seismograms_dataset.groups[strain_name].variables['strains'].shape[-1] >= earthquake_step_stop:
