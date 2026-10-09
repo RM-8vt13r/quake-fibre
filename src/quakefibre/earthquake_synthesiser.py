@@ -352,7 +352,7 @@ class EarthquakeSynthesiser:
                 continue
 
             logger.info(f"Requesting and saving local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))}")
-            local_seismograms_batch = request_local_seismograms(
+            local_seismograms_batch = self.request_local_seismograms(
                     path[batch_vertex_start:batch_vertex_stop - 1],
                     duration,
                     batch_size,
