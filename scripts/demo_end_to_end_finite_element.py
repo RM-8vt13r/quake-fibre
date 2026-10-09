@@ -10,7 +10,7 @@ import sys
 import time
 import logging
 
-from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension, create_groups
+from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension
 
 import numpy as np
 try:
@@ -39,7 +39,8 @@ def read_and_process_input_arguments():
     group_seismograms.add_argument("--overwrite-seismograms", help = "If --seismograms exists, delete it and rebuild it from scratch.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
     group_seismograms.add_argument("--timeout-initial", help = "First timeout to use, in seconds, during exponential backoff when seismogram request fails", type = float, default = 1., required = False)
     group_seismograms.add_argument("--timeout-maximum", help = "Maximum timeout to use, in seconds, during exponential backoff when seismogram request fails", type = float, default = 600., required = False)
-    group_seismograms.add_argument("--seismogram-process-batch", help = "If saving seismograms to disk, this is the number of time steps in which to load them into memory for further processing. Larger = less memory usage, but slower.", type = int, required = False)
+    group_seismograms.add_argument("--temporal-batch-size", help = "If saving seismograms or friction-related variables to disk using --seismograms, this is the number of time steps in which to load them into memory for further processing. Larger = less memory usage, but slower.", type = int, required = False)
+    group_seismograms.add_argument("--spatial-batch-size", help = "If saving pressure-related variables to disk using --seismograms, this is the number of spatial steps in which to load them into memory for further processing. Larger = less memory usage, but slower.", type = int, required = False)
     group_fibre = parser.add_argument_group("Saving and loading the optical fibre")
     group_fibre.add_argument("--fibre", help = "File path from the current working directory where to save/load fibre realisations (ending with .nc extension). If not defined, don't save or load fibre realisations from disk.", type = str, required = False)
     group_fibre.add_argument("--make-fibre", help = "If the directory to --fibre doesn't exist, and the --make-fibre flag is passed, create a new directory to --fibre if necessary.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
@@ -98,15 +99,15 @@ def read_and_process_input_arguments():
             if getattr(arguments, f'overwrite_{flag}'):
                 logger.warning(f"Flag --overwrite-{flag} was passed, but doesn't do anything as --{flag} wasn't passed")
 
-    if 'seismograms' in arguments:
-        with nc.Dataset(arguments.seismograms, 'a') as dataset:
-            # create_groups(dataset, ('local_seismograms', 'projected_seismograms', 'fibre_displacements_initial', 'fibre_displacements', 'strain_friction', 'normal_accelerations', 'water_depths', 'differential_pressures', 'strain_pressure'))
-            create_groups(dataset, ('local_seismograms', 'projected_seismograms', 'fibre_displacements', 'strains_friction', 'normal_accelerations', 'water_depths', 'differential_pressures', 'strains_pressure', 'projected_seismogram_initial', 'fibre_state_initial'))
-
-    if 'seismogram_process_batch' not in arguments:
-        arguments.seismogram_process_batch = None
+    if 'temporal_batch_size' not in arguments:
+        arguments.temporal_batch_size = None
     else:
-        assert arguments.seismogram_process_batch > 0, f"--seismogram-process-batch must be at least 1, but was {arguments.seismogram_process_batch}"
+        assert arguments.temporal_batch_size > 0, f"--temporal-batch-size must be at least 1, but was {arguments.temporal_batch_size}"
+
+    if 'spatial_batch_size' not in arguments:
+        arguments.spatial_batch_size = None
+    else:
+        assert arguments.spatial_batch_size > 0, f"--spatial-batch-size must be at least 1, but was {arguments.spatial_batch_size}"
 
     # Load system parameters
     parameters = ConfigParser(inline_comment_prefixes = '#')
@@ -154,13 +155,23 @@ def obtain_local_seismograms(model, configuration):
     arguments, parameters, logger = configuration
     fibre, earthquake, earthquake_path, transmitted_signal = model
 
+    logger.info("Requesting seismograms")
     if 'seismograms' in arguments:
         seismograms_dataset = nc.Dataset(arguments.seismograms, 'a')
-        local_seismograms_dataset = seismograms_dataset.groups['local_seismograms']
-        if 'samples_real' in local_seismograms_dataset.variables:
-            return [seismograms_dataset, None, local_seismograms_dataset.variables['samples_real'].shape[local_seismograms_dataset.getncattr('sample_axis')]]
+        earthquake.save_request_local_seismograms(
+                dataset            = seismograms_dataset,
+                path               = earthquake_path,
+                batch_size         = parameters.getfloat('EARTHQUAKE', 'duration'),
+                worker_count       = parameters.getint('EARTHQUAKE', 'request_batch_size'),
+                request_delay      = parameters.getfloat('EARTHQUAKE', 'request_delay'),
+                timeout_initial    = arguments.timeout_initial,
+                timeout_maximum    = arguments.timeout_maximum,
+                spatial_batch_size = arguments.spatial_batch_size,
+                compression        = arguments.compression,
+                compression_level  = arguments.compression_level
+            )
+        return [seismograms_dataset, None, seismograms_dataset.groups['local_seismograms'].variables['samples_real'].shape[local_seismograms_dataset.getncattr('sample_axis')]]
 
-    logger.info("Obtaining fibre strains")
     local_seismograms = earthquake.request_local_seismograms(
             path            = earthquake_path,
             duration        = parameters.getfloat('EARTHQUAKE', 'duration'),
@@ -170,147 +181,37 @@ def obtain_local_seismograms(model, configuration):
             timeout_initial = arguments.timeout_initial,
             timeout_maximum = arguments.timeout_maximum
         )
-    local_seismograms_sample_count = local_seismograms.sample_count
-
-    if 'seismograms' in arguments:
-        local_seismograms.save(seismograms_dataset.groups['local_seismograms'], compression = arguments.compression, compression_level = arguments.compression_level)
-        del local_seismograms
-        return [seismograms_dataset, None, local_seismograms_sample_count]
-
-    return [None, local_seismograms, local_seismograms_sample_count]
-
-def batch_inputs_from_disk(seismograms_dataset, time_start_index, time_stop_index, input_names, state_names, strain_names):
-    iteration_processed = True
-    for strain_name in strain_names:
-        if 'strains' not in seismograms_dataset.groups[strain_name].variables or \
-                seismograms_dataset.groups[strain_name].variables['strains'].shape[-1] < time_stop_index:
-            iteration_processed = False
-            break
-    
-    if iteration_processed:
-        return None, None # This iteration was already processed and saved on a previous run
-
-    batch_inputs = {}
-    batch_inputs['local_seismograms'] = Signal.load(seismograms_dataset.groups['local_seismograms'], {Dimension.SAMPLES.name: time_start_index}, {Dimension.SAMPLES.name: time_stop_index})
-
-    for input_name in input_names:
-        try:    batch_inputs[input_name] = Signal.load(seismograms_dataset.groups[input_name], {Dimension.SAMPLES.name: time_start_index}, {Dimension.SAMPLES.name: time_stop_index})
-        except: batch_inputs[input_name] = None
-
-    try:    batch_inputs['water_depths'] = Signal.load(seismograms_dataset.groups['water_depths'])
-    except: batch_inputs['water_depths'] = None
-
-    for input_name in state_names:
-        try:    batch_inputs[input_name] = Signal.load(seismograms_dataset.groups[input_name], {Dimension.SAMPLES.name: batch_index}, {Dimension.SAMPLES.name: batch_index + 1})
-        except: batch_inputs[input_name] = None
-
-    batch_return_outputs = {'return_' + name: True for name in input_names + ['water_depths']} | {'return_' + name.replace('initial', 'final'): True for name in state_names}
-
-    return batch_inputs, batch_return_outputs
-
-def return_values_to_disk(earthquake, batch_index, time_start_index, batch_inputs, batch_return_outputs, return_values, seismograms_dataset, input_names, state_names, strain_names, arguments):
-    for input_name in input_names[:3] + ['water_depths'] + input_names[3:] + state_names:
-        if not batch_return_outputs['return_' + input_name.replace('initial', 'final')]:
-            continue
-
-        return_value = return_values.pop(0)
-        if return_value is None:
-            continue
-
-        if input_name in state_names or batch_inputs[input_name] is None or return_value != batch_inputs[input_name]:
-            return_value.save(
-                    seismograms_dataset.groups[input_name],
-                    {} if input_name == 'water_depths' else {Dimension.SAMPLES.name: time_start_index if input_name in input_names else batch_index + 1},
-                    compression = arguments.compression,
-                    compression_level = arguments.compression_level
-                )
-
-        del return_value
-
-    for strain_name in strain_names:
-        return_value = return_values.pop(0)
-        if return_value is None: continue
-        perturbation = earthquake.strains_twists_to_perturbations((return_value,))[0]
-        perturbation.save(seismograms_dataset.groups[strain_name], sample_start = time_start_index, compression = arguments.compression, compression_level = arguments.compression_level)
+    return [None, local_seismograms, local_seismograms.sample_count]
 
 def obtain_fibre_strains(seismograms, model, configuration):
     arguments, _, logger = configuration
     _, earthquake, earthquake_path, _ = model
     seismograms_dataset, local_seismograms, local_seismograms_sample_count = seismograms
 
-    if 'seismogram_process_batch' not in arguments:
-        arguments.seismogram_process_batch = local_seismograms_sample_count
-
-    if 'seismograms' not in arguments:
-        strains_friction = Signal(
-                samples = np.zeros((earthquake_path.edge_count, local_seismograms_sample_count, 1), dtype = float),
-                sample_rate = local_seismograms.sample_rate
-            )
-        strains_pressure = strains_friction.copy()
-
-    batch_count = int(np.ceil(local_seismograms_sample_count / arguments.seismogram_process_batch))
-
-    input_names  = ['projected_seismograms', 'fibre_displacements', 'normal_accelerations', 'differential_pressures']
-    state_names  = ['projected_seismogram_initial', 'fibre_state_initial']
-    strain_names = ['strains_friction', 'strains_pressure']
-    projected_seismogram_initial = None
-    fibre_state_initial = None
-    for batch_index, time_start_index in enumerate(range(0, local_seismograms_sample_count, arguments.seismogram_process_batch)):
-        logger.info(f"Calculating fibre strains in time batch {batch_index + 1} of {batch_count}")
-        time_stop_index = min(time_start_index + arguments.seismogram_process_batch, local_seismograms_sample_count)
-
-        # Prepare inputs
-        if 'seismograms' in arguments:
-            batch_inputs, batch_return_outputs = batch_inputs_from_disk(seismograms_dataset, time_start_index, time_stop_index, input_names, state_names, strain_names)
-            if batch_inputs is None and batch_return_outputs is None:
-                logger.info(f"Strains from this batch were already saved; continuing to the next batch")
-                continue
-
-        else:
-            batch_inputs = {
-                    'local_seismograms': local_seismograms[time_start_index:time_stop_index],
-                    'projected_seismograms_initial': projected_seismogram_initial,
-                    'fibre_state_initial': fibre_state_initial
-                }
-            batch_return_outputs = {'return_' + name: False for name in input_names + ['water_depths']} | {'return_' + name.replace('initial', 'final'): True for name in state_names}
-
-        # Calculate strains
-        return_values = earthquake.strains_from_local_seismograms(
-                earthquake_path,
-                **batch_inputs,
-                **batch_return_outputs,
-                timeout_initial = arguments.timeout_initial,
-                timeout_maximum = arguments.timeout_maximum
-            )
-
-        # Save results
-        projected_seismogram_initial = return_values[-4]
-        fibre_state_initial = return_values[-3]
-
-        if 'seismograms' in arguments:
-            return_values_to_disk(earthquake, batch_index, time_start_index, batch_inputs, batch_return_outputs, return_values, seismograms_dataset, input_names, state_names, strain_names, arguments)
-
-        else:
-            if strains_friction is not None:
-                if return_values[-2] is not None:
-                    strains_friction.append(return_values[-2])
-                else:
-                    logger.warning("Earthquake returned None for friction-induced strain; disabling friction strain for whole simulation")
-                    strains_friction = None
-
-            if strains_pressure is not None:
-                if return_values[-1] is not None:
-                    strains_pressure.append(return_values[-1])
-                else:
-                    logger.warning("Earthquake returned None for pressure-induced strain; disabling pressure strain for whole simulation")
-                    strains_pressure = None
-
+    logger.info("Calculating strains")
     if 'seismograms' in arguments:
-        return None
+        seismograms_dataset = nc.Dataset(arguments.seismograms, 'a')
+        earthquake.save_strains_from_local_seismograms(
+                dataset             = seismograms_dataset,
+                path                = earthquake_path,
+                spatial_batch_size  = arguments.spatial_batch_size,
+                temporal_batch_size = arguments.temporal_batch_size,
+                compression         = arguments.compression,
+                compression_level   = arguments.compression_level
+            )
 
-    strains = []
-    if strains_friction is not None: strains.append(strains_friction)
-    if strains_pressure is not None: strains.append(strains_pressure)
+        strains = []
+        if 'strains_friction' in seismograms_dataset.groups:
+            strains.append(seismograms_dataset.groups['strains_friction'])
+        if 'strains_pressure' in seismograms_dataset.groups:
+            strains.append(seismograms_dataset.groups['strains_pressure'])
+
+    else:
+        strains = earthquake.strains_from_local_seismograms(
+                path = path,
+                local_seismograms = local_seismograms
+            )
+
     perturbations = earthquake.strains_twists_to_perturbations(strains)
 
     return perturbations
@@ -345,14 +246,6 @@ def propagate_signal(perturbations, seismograms, model, configuration):
 
         # Interpolate the perturbation from the sparse earthquake path to the dense fibre path
         if 'seismograms' in arguments:
-            # earthquake_step_start = max(np.argwhere(earthquake_path.positions[:-1] > fibre.step_path.positions[step_start])[0, 0] - 1, 0)
-            # earthquake_step_stop  = min(np.argwhere(earthquake_path.positions[1:]  < fibre.step_path.positions[step_stop + 1])[-1, 0] + 1, earthquake_path.edge_count)
-
-            # earthquake_step_start_candidates = np.argwhere(earthquake_path.positions[1:]  <= fibre.step_path.positions[step_start])
-            # earthquake_step_start = earthquake_step_start_candidates[-1, 0]  if len(earthquake_step_start_candidates) > 0 else 0
-            # earthquake_step_end_candidates   = np.argwhere(earthquake_path.positions[:-1] >= fibre.step_path.positions[step_stop])
-            # earthquake_step_stop  = earthquake_step_end_candidates[0, 0] + 1 if len(earthquake_step_end_candidates)   > 0 else earthquake_path.edge_count
-
             earthquake_step_start_candidates = np.argwhere(earthquake_path.centre_positions  <= fibre.step_path.centre_positions[step_start])
             earthquake_step_start = earthquake_step_start_candidates[-1, 0] if len(earthquake_step_start_candidates) > 0 else 0
             earthquake_step_end_candidates   = np.argwhere(earthquake_path.centre_positions >= fibre.step_path.centre_positions[step_stop - 1])
@@ -375,15 +268,6 @@ def propagate_signal(perturbations, seismograms, model, configuration):
         # Propagate signal through fibre for all values of alpha
         for alpha_index, alphas in enumerate(zip(arguments.alpha_friction, arguments.alpha_pressure)):
             logger.info(f"Propagating for alpha value {alpha_index + 1} of {len(arguments.alpha_friction)} ({alphas[0]} friction, {alphas[1]} pressure)")
-            # piece_perturbations_alpha = [
-            #         Perturbation(
-            #             start_time = piece_perturbation.start_time,
-            #             strains = alpha * piece_perturbation.strains,
-            #             twists = piece_perturbation.twists,
-            #             sample_rate = piece_perturbation.sample_rate,
-            #             domain = piece_perturbation.domain
-            #         ) for alpha, piece_perturbation in zip(alphas, piece_perturbations)
-            #     ]
             piece_perturbation_alphas = Perturbation(
                     start_time = piece_perturbations[0].start_time,
                     strains = alphas[0] * piece_perturbations[0].strains + alphas[1] * piece_perturbations[1].strains,
@@ -399,7 +283,6 @@ def propagate_signal(perturbations, seismograms, model, configuration):
                     step_start = step_start,
                     step_stop = step_stop
                 )
-            # del piece_perturbations_alpha
             del piece_perturbation_alphas
         del piece_perturbations
 

@@ -15,6 +15,8 @@ from .signal import Signal
 from .path import Path
 from .thread_pool_executor import ThreadPoolExecutor
 from .utilities import exponential_backoff
+from .constants import Dimension
+from .dataset import create_groups
 
 logger = logging.getLogger()
 
@@ -273,7 +275,7 @@ class EarthquakeSynthesiser:
                 request_delay: float = 0.1,
                 timeout_initial: float = None,
                 timeout_maximum: float = None
-            ) -> (Path, Signal):
+            ) -> Signal:
         """
         Request seismograms from Syngine at specified coordinates, on the local (longitude, latitude, normal) axes at each coordinate.
 
@@ -310,6 +312,61 @@ class EarthquakeSynthesiser:
 
         logger.debug("Returning local seismograms")
         return local_seismograms
+
+    def save_request_local_seismograms(self,
+                dataset: nc.Dataset,
+                path: Path,
+                duration: float = None,
+                batch_size: int = None,
+                worker_count: int = 1,
+                request_delay: float = 0.1,
+                timeout_initial: float = None,
+                timeout_maximum: float = None,
+                spatial_batch_size: int = None,
+                compression: str = 'zlib',
+                compression_level: int = 4
+            ):
+        """
+        Call request_local_seismograms() and save the result to disk.
+        Allows spatially batched calls to limit memory usage.
+
+        Inputs:
+        - dataset [nc.Dataset]: the Dataset to save results to
+        - path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum: See request_local_seismograms()
+        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are slower but use less memory. None to process all vertices at once.
+        - compression, compression_level: see Signal.save()
+        """
+        if spatial_batch_size is None: spatial_batch_size = path.vertex_count
+        assert isinstance(spatial_batch_size, (int, np.integer)), f"spatial_batch_size must be int, but was {type(spatial_batch_size)}"
+        assert spatial_batch_size >= 2, f"spatial_batch_size must be at least 2, but was {spatial_batch_size}"
+
+        create_groups(dataset, 'local_seismograms')
+
+        for batch_index, batch_vertex_start in enumerate(range(0, path.vertex_count, spatial_batch_size)):
+            batch_vertex_stop = min(batch_vertex_start + spatial_batch_size, path.vertex_count)
+
+            if 'samples_real' in dataset.groups['local_seismograms'].variables and \
+                    dataset.groups['local_seismograms'].variables['samples_real'].shape[0] >= batch_vertex_stop:
+                logger.info(f"Local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))} already on disk, skipping this request")
+                continue
+
+            logger.info(f"Requesting and saving local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))}")
+            local_seismograms_batch = request_local_seismograms(
+                    path[batch_vertex_start:batch_vertex_stop - 1],
+                    duration,
+                    batch_size,
+                    worker_count,
+                    request_delay,
+                    timeout_initial,
+                    timeout_maximum
+                )
+
+            local_seismograms_batch.save(
+                    dataset.groups['local_seismograms'],
+                    {Dimension.DIMENSION.name + str(1): batch_vertex_start},
+                    compression = compression,
+                    compression_level = compression_level
+                )
 
     @property
     def event(self):

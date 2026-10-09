@@ -13,6 +13,8 @@ import netCDF4 as nc
 from .signal import Signal
 from .path import Path
 from .utilities import mod2domain, exponential_backoff
+from .constants import Dimension
+from .dataset import create_groups
 
 logger = logging.getLogger()
 
@@ -173,7 +175,7 @@ class EarthquakePressureStrainer:
         - [Signal] signal containing differential water pressure at the seafloor Pa, shape [C-1, T, 1].
         """
         differential_pressures = Signal(
-            samples = self.water_density * water_depths.samples_time * normal_accelerations.samples_time,
+            samples = self.water_density * water_depths.samples_time * normal_accelerations.samples_time, # kg / m / s2 = Pa, [C-1, T, 1]
             sample_rate = normal_accelerations.sample_rate
         )
 
@@ -181,13 +183,13 @@ class EarthquakePressureStrainer:
             if EarthquakePressureStrainer.RAY_ANGLES is None or EarthquakePressureStrainer.RAY_PARAMETERS is None or EarthquakePressureStrainer.RAY_PARAMETERS[1] - EarthquakePressureStrainer.RAY_PARAMETERS[0] > self._ray_resolution:
                 self._build_ray_parameter_table()
 
-            distance_angles = op.geodetics.base.locations2degrees(path.centre_latitudes, path.centre_longitudes, self.event.preferred_origin().latitude, self.event.preferred_origin().longitude)
-            ray_parameters  = np.interp(distance_angles, EarthquakePressureStrainer.RAY_ANGLES, EarthquakePressureStrainer.RAY_PARAMETERS)
+            distance_angles = op.geodetics.base.locations2degrees(path.centre_latitudes, path.centre_longitudes, self.event.preferred_origin().latitude, self.event.preferred_origin().longitude) # [C-1]
+            ray_parameters  = np.interp(distance_angles, EarthquakePressureStrainer.RAY_ANGLES, EarthquakePressureStrainer.RAY_PARAMETERS) # [C-1]
 
-            constants = np.sqrt(1 - ray_parameters ** 2 * self.water_sound_velocity ** 2)[:, None, None]
-            np.divide(
-                differential_pressures.samples_frequency * self.water_sound_velocity * np.tan(normal_accelerations.frequency_angular[None, :, None] * water_depths.samples_time * constants / self.water_sound_velocity),
-                normal_accelerations.frequency_angular[None, :, None] * water_depths.samples_time * constants,
+            constants = np.sqrt(1 - ray_parameters ** 2 * self.water_sound_velocity ** 2)[:, None, None] # 1, [C-1, 1, 1]
+            np.divide( # Pa * rad * m / s / (rad / s * m) = Pa, 
+                differential_pressures.samples_frequency * self.water_sound_velocity * np.tan(normal_accelerations.frequency_angular[None, :, None] * water_depths.samples_time * constants / self.water_sound_velocity), # Pa * m / s * tan(rad / s * m * 1 / (m / s)) = Pa * rad * m / s, [C-1, T, 1] * [1] * tan([1, T, 1] * [C-1, 1, 1] * [C-1, 1, 1] / [1])
+                normal_accelerations.frequency_angular[None, :, None] * water_depths.samples_time * constants, # rad / s * m, [1, T, 1] * [C-1, 1, 1] * [C-1, 1, 1]
                 out = differential_pressures.samples_frequency,
                 where = normal_accelerations.frequency_angular[None, :, None] != 0
             )
@@ -272,6 +274,61 @@ class EarthquakePressureStrainer:
         return_list.append(fibre_strains)
 
         return return_list
+
+    def save_strains_from_local_seismograms(self,
+                dataset: nc.Dataset,
+                path: Path,
+                spatial_batch_size: int = None,
+                compression: str = 'zlib',
+                compression_level: int = 4
+            ):
+        """
+        Call strains_from_local_seismograms() and save the result to disk.
+        The local seismograms must be on disk as well.
+        Allows spatially batched calls to limit memory usage.
+
+        Inputs:
+        - dataset [nc.Dataset]: the Dataset to save results to and load local seismograms from
+        - path: See strains_from_local_seismograms()
+        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are slower but use less memory. None to process all vertices at once.
+        - compression, compression_level: see Signal.save()
+        """
+        assert 'local_seismograms' in dataset.groups, f"Dataset must have group local_seismograms, but didn't. Generate it with EarthquakeSynthesiser.save_request_local_seismograms()" 
+        assert dataset.groups['local_seismograms'].variables['samples_real'].shape[-3] == path.vertex_count, f"local_seismograms must have one sample per path vertex {path.vertex_count}, but had {dataset.groups['local_seismograms'].variables['samples_real'].shape[-3]}"
+        
+        if spatial_batch_size is None: spatial_batch_size = path.edge_count
+        assert isinstance(spatial_batch_size, (int, np.integer)), f"spatial_batch_size must be int, but was {type(spatial_batch_size)}"
+        assert spatial_batch_size >= 1, f"spatial_batch_size must be at least 1, but was {spatial_batch_size}"
+
+        variable_names = ('normal_accelerations', 'water_depths', 'differential_pressures', 'strains_pressure')
+        create_groups(dataset, variable_names)
+
+        for batch_index, batch_edge_start in enumerate(range(0, path.edge_count, spatial_batch_size)):
+            batch_edge_stop = min(batch_edge_start + spatial_batch_size, path.edge_count)
+
+            if 'samples_real' in dataset.groups['strains_pressure'].variables and \
+                    dataset.groups['strains_pressure'].variables['samples_real'].shape[0] >= batch_edge_stop:
+                logger.info(f"Pressure strains batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))} already on disk, skipping this calculation")
+                continue
+
+            logger.info(f"Calculating and saving pressure strains batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))}")
+            local_seismograms_batch = Signal.load(dataset.groups['local_seismograms'], {Dimension.DIMENSION.name + str(1): batch_edge_start}, {Dimension.DIMENSION.name + str(1): batch_edge_stop + 1})
+
+            variables_batch = self.strains_from_local_seismograms(
+                    path[batch_edge_start:batch_edge_stop],
+                    local_seismograms_batch,
+                    return_normal_accelerations = True,
+                    return_water_depths = True,
+                    return_differential_pressures = True
+                )
+
+            for variable_batch, variable_name in zip(variables_batch, variable_names):
+                variable_batch.save(
+                        dataset.groups[variable_name],
+                        {Dimension.DIMENSION.name + str(1): batch_edge_start},
+                        compression = compression,
+                        compression_level = compresion_level
+                    )
 
     @property
     def water_sound_velocity(self):

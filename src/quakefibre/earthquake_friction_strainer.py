@@ -11,6 +11,8 @@ import scipy as sp
 
 from .signal import Signal
 from .path import Path
+from .constants import Dimension
+from dataset import create_groups
 
 logger = logging.getLogger()
 
@@ -340,6 +342,75 @@ class EarthquakeFrictionStrainer:
         return_list.append(fibre_strains)
 
         return return_list
+
+    def save_strains_from_local_seismograms(self,
+                dataset: nc.Dataset,
+                path: Path,
+                projected_seismogram_initial: Signal = None,
+                fibre_state_initial: Signal = None,
+                temporal_batch_size: int = None,
+                compression: str = 'zlib',
+                compression_level: int = 4
+            ):
+        """
+        Call strains_from_local_seismograms() and save the result to disk.
+        The local seismograms must be on disk as well.
+        Allows temporally batched calls to limit memory usage.
+
+        Inputs:
+        - dataset [nc.Dataset]: the Dataset to save results to and load local seismograms from
+        - path, projected_seismogram_initial, fibre_state_initial: See strains_from_local_seismograms()
+        - temporal_batch_size [int]: how many time samples to process in memory at a time. Larger numbers are slower but use less memory. None to process all time samples at once.
+        - compression, compression_level: see Signal.save()
+        """
+        assert 'local_seismograms' in dataset.groups, f"Dataset must have group local_seismograms, but didn't. Generate it with EarthquakeSynthesiser.save_request_local_seismograms()"
+        assert dataset.groups['local_seismograms'].variables['samples_real'].shape[-3] == path.vertex_count, f"local_seismograms must have one sample per path vertex {path.vertex_count}, but had {dataset.groups['local_seismograms'].variables['samples_real'].shape[-3]}"
+
+        if temporal_batch_size is None: temporal_batch_size = dataset.groups['local_seismograms'].variables['samples_real'].shape[-2]
+        assert isinstance(temporal_batch_size, (int, np.integer)), f"temporal_batch_size must be int, but was {type(temporal_batch_size)}"
+        assert temporal_batch_size >= 1, f"temporal_batch_size must be at least 1, but was {temporal_batch_size}"
+
+        variable_names = ('projected_seismograms', 'fibre_displacements', 'projected_seismograms_final', 'fibre_state_final', 'strains_friction')
+        create_groups(dataset, variable_names)
+
+        sample_count = dataset.groups['local_seismograms'].variables['samples_real'].shape[-2]
+        for batch_index, batch_start in enumerate(range(0, dataset.groups['local_seismograms'].variables['samples_real'].shape[-2], temporal_batch_size)):
+            batch_stop = min(batch_start + temporal_batch_size, sample_count)
+
+            if 'samples_real' in dataset.groups['strains_friction'].variables and \
+                    dataset.groups['strains_pressure'].variables['samples_real'].shape[1] >= batch_stop:
+                logger.info(f"Friction strains batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))} already on disk, skipping this calculation")
+                continue
+
+            logger.info(f"Calculating and saving friction strains batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))}")
+            local_seismograms_batch = Signal.load(dataset.groups['local_seismograms'], {Dimension.SAMPLES.name: batch_start}, {Dimension.SAMPLES.name: batch_stop})
+
+            variables_batch = self.strains_from_local_seismograms(
+                    path,
+                    local_seismograms_batch,
+                    projected_seismogram_initial = projected_seismogram_initial,
+                    fibre_state_initial = fibre_state_initial,
+                    return_projected_seismograms = True,
+                    return_fibre_displacements = True,
+                    return_projected_seismogram_final = True,
+                    return_fibre_state_final = True
+                )
+
+            for variable_batch, variable_name in zip(variables_batch, variable_names):
+                if variable_name == 'projected_seismograms_final':
+                    projected_seismograms_initial = variable_batch
+                    continue
+
+                if variable_name == 'fibre_state_final':
+                    fibre_state_initial = variable_batch
+                    continue
+
+                variable_batch.save(
+                        dataset.groups[variable_name],
+                        {Dimension.SAMPLES.name: batch_start},
+                        compression = compression,
+                        compression_level = compression_level
+                    )
 
     @property
     def cable_areas(self):
