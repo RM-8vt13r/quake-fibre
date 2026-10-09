@@ -8,6 +8,7 @@ from tqdm import tqdm
 
 import numpy as np
 import scipy as sp
+import netCDF4 as nc
 
 from .signal import Signal
 from .path import Path

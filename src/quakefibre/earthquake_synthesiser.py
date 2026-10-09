@@ -6,6 +6,7 @@ from requests import HTTPError, ConnectionError, Timeout
 import logging
 
 import numpy as np
+import netCDF4 as nc
 import obspy as op
 import obspy.clients.syngine
 import obspy.clients.fdsn

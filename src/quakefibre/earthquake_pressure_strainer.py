@@ -5,10 +5,10 @@ from configparser import ConfigParser
 import logging
 
 import numpy as np
+import netCDF4 as nc
 import obspy as op
 import obspy.taup
 # import obspy.geodetics.base
-import netCDF4 as nc
 
 from .signal import Signal
 from .path import Path
