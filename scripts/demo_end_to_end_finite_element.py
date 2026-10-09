@@ -30,9 +30,11 @@ def read_and_process_input_arguments():
     group_configuration.add_argument("--configs", help = "Paths from the current working directory to all configuration files to load, detailing information on the fibre, earthquake, and signal to transmit. The configuration file(s together) must contain sections FIBRE, EARTHQUAKE, TRANSCEIVER and SIGNAL.", type = str, nargs = '+', required = True)
     group_configuration.add_argument("--alpha-friction", help = "Extra parameter with which to scale the fibre strain from cable-floor friction. Must have equally many values as alpha-pressure.", type = float, nargs = '+', default = [1,], required = False)
     group_configuration.add_argument("--alpha-pressure", help = "Extra parameter with which to scale the fibre strain from hydrostatic pressure. Must have equally many values as alpha-friction.", type = float, nargs = '+', default = [1,], required = False)
+    
     group_results = parser.add_argument_group("Saving results")
     group_results.add_argument("--out", help = "Directory path from the current working directory where to save all results.", type = str, required = True)
     group_results.add_argument("--make-out", help = "If --out doesn't exist, and the --make-out flag is passed, create a new directory at --out.", action = argparse.BooleanOptionalAction, default = False, required = False)
+    
     group_seismograms = parser.add_argument_group("Saving and loading raw and processed synthetic seismograms")
     group_seismograms.add_argument("--seismograms", help = "File path from the current working directory where to save/load earthquake seismograms obtained from Syngine (ending with .nc extension). If not defined, don't save or load earthquake seismograms from disk.", type = str, required = False)
     group_seismograms.add_argument("--make-seismograms", help = "If the directory to --seismograms doesn't exist, and the --make-seismograms flag is passed, create a new directory to --seismograms if necessary.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
@@ -41,15 +43,18 @@ def read_and_process_input_arguments():
     group_seismograms.add_argument("--timeout-maximum", help = "Maximum timeout to use, in seconds, during exponential backoff when seismogram request fails", type = float, default = 600., required = False)
     group_seismograms.add_argument("--temporal-batch-size", help = "If saving seismograms or friction-related variables to disk using --seismograms, this is the number of time steps to load into memory at a time for processing. Larger = less memory usage, but slower.", type = int, required = False)
     group_seismograms.add_argument("--spatial-batch-size", help = "If saving pressure-related variables to disk using --seismograms, this is the number of spatial steps to load into memory at a time for processing. Larger = less memory usage, but slower.", type = int, required = False)
+    
     group_fibre = parser.add_argument_group("Saving and loading the optical fibre")
     group_fibre.add_argument("--fibre", help = "File path from the current working directory where to save/load fibre realisations (ending with .nc extension). If not defined, don't save or load fibre realisations from disk.", type = str, required = False)
     group_fibre.add_argument("--make-fibre", help = "If the directory to --fibre doesn't exist, and the --make-fibre flag is passed, create a new directory to --fibre if necessary.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
     group_fibre.add_argument("--overwrite-fibre", help = "If --fibre exists, delete it and rebuild it from scratch.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
+    
     group_computation = parser.add_argument_group("Computation, saving and logging")
     group_computation.add_argument("--GPU", help = "Index of the CUDA-enabled GPU to use. Leave out to run on CPU. Requires the CUDA version of quakefibre to be installed (see README.md).", type = int, choices = [] if 'cupy' not in sys.modules else list(range(cp.cuda.runtime.getDeviceCount())), required = False)
     group_computation.add_argument("--compression", help = "Compression algorithm to use when saving results, the fibre, and/or perturbations; see https://unidata.github.io/netcdf4-python/#efficient-compression-of-netcdf-variables.", type = str, default = 'zlib', required = False)
     group_computation.add_argument("--compression-level", help = "The level of compression from 0 (no compression, fast read/write, large file) to 9 (maximum compression, slow read/write, small file).", type = int, choices = list(range(10)), default = 4, required = False)
     group_computation.add_argument("--logging-level", help = "At which level to print logging messages.", type = str, choices = ["NOTSET", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"], default = "NOTSET", required = False)
+    
     arguments = parser.parse_args()
 
     logging.basicConfig(level = getattr(logging, arguments.logging_level), format='%(asctime)s %(levelname)s %(message)s')
@@ -161,8 +166,9 @@ def obtain_local_seismograms(model, configuration):
         earthquake.save_request_local_seismograms(
                 dataset            = seismograms_dataset,
                 path               = earthquake_path,
-                batch_size         = parameters.getfloat('EARTHQUAKE', 'duration'),
-                worker_count       = parameters.getint('EARTHQUAKE', 'request_batch_size'),
+                duration           = parameters.getfloat('EARTHQUAKE', 'duration'),
+                batch_size         = parameters.getint('EARTHQUAKE', 'request_batch_size'),
+                worker_count       = parameters.getint('EARTHQUAKE', 'worker_count'),
                 request_delay      = parameters.getfloat('EARTHQUAKE', 'request_delay'),
                 timeout_initial    = arguments.timeout_initial,
                 timeout_maximum    = arguments.timeout_maximum,
