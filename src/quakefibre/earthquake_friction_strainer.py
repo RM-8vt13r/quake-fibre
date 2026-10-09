@@ -13,7 +13,7 @@ import netCDF4 as nc
 from .signal import Signal
 from .path import Path
 from .constants import Dimension
-from dataset import create_groups
+from .dataset import create_groups
 
 logger = logging.getLogger()
 
