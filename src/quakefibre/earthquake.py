@@ -332,8 +332,8 @@ class Earthquake(
         Inputs:
         - dataset [nc.Dataset]: the Dataset to save results to and load local seismograms from
         - path, projected_seismogram_initial, fibre_state_initial: See strains_from_local_seismograms()
-        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are slower but use less memory. None to process all vertices at once. See EarthquakePressureStrainer.save_strains_from_local_seismograms()
-        - temporal_batch_size [int]: how many time samples to process in memory at a time. Larger numbers are slower but use less memory. None to process all time samples at once. See EarthquakeFrictionStrainer.save_strains_from_local_seismograms()
+        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once. See EarthquakePressureStrainer.save_strains_from_local_seismograms()
+        - temporal_batch_size [int]: how many time samples to process in memory at a time. Larger numbers are faster but use more memory. None to process all time samples at once. See EarthquakeFrictionStrainer.save_strains_from_local_seismograms()
         - compression, compression_level: see Signal.save()
         """
         if self.friction_strainer_enabled:

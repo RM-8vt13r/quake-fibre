@@ -2,6 +2,7 @@
 Utilities for use in optical fibre modelling.
 """
 import time
+import logging
 
 import numpy as np
 try:
@@ -14,6 +15,8 @@ try:
     from .constants import PAULI_3_CUDA
 except:
     pass
+
+logger = logging.getLogger()
 
 def rotation_matrix(angle: (float, np.ndarray)) -> np.ndarray:
     """

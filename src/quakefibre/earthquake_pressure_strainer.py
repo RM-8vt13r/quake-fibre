@@ -290,7 +290,7 @@ class EarthquakePressureStrainer:
         Inputs:
         - dataset [nc.Dataset]: the Dataset to save results to and load local seismograms from
         - path: See strains_from_local_seismograms()
-        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are slower but use less memory. None to process all vertices at once.
+        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
         - compression, compression_level: see Signal.save()
         """
         assert 'local_seismograms' in dataset.groups, f"Dataset must have group local_seismograms, but didn't. Generate it with EarthquakeSynthesiser.save_request_local_seismograms()" 

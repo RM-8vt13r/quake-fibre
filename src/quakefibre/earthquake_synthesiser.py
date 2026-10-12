@@ -283,7 +283,7 @@ class EarthquakeSynthesiser:
         Inputs:
         - path [Path]: coordinates, length C
         - duration [float]: duration from the earthquake origin for which to synthesize seismograms. If None, synthesize the whole event.
-        - batch_size [int]: how many seismograms to request simultaneously; defaults to C
+        - batch_size [int]: how many seismograms to request simultaneously from Syngine; defaults to C. Larger numbers are faster but yield longer wait times per request.
         - worker_count [int]: how many Syngine requests to make at most in parallel
         - request_delay [float]: minimum delay in seconds between launching two Syngine requests
         - timeout_initial [float]: timeout in seconds to wait after a failed Syngine request, before trying again. Each failed attempt, the timeout is doubled (exponential backoff).
@@ -334,7 +334,7 @@ class EarthquakeSynthesiser:
         Inputs:
         - dataset [nc.Dataset]: the Dataset to save results to
         - path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum: See request_local_seismograms()
-        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are slower but use less memory. None to process all vertices at once.
+        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
         - compression, compression_level: see Signal.save()
         """
         if spatial_batch_size is None: spatial_batch_size = path.vertex_count

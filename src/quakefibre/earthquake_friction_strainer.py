@@ -361,7 +361,7 @@ class EarthquakeFrictionStrainer:
         Inputs:
         - dataset [nc.Dataset]: the Dataset to save results to and load local seismograms from
         - path, projected_seismogram_initial, fibre_state_initial: See strains_from_local_seismograms()
-        - temporal_batch_size [int]: how many time samples to process in memory at a time. Larger numbers are slower but use less memory. None to process all time samples at once.
+        - temporal_batch_size [int]: how many time samples to process in memory at a time. Larger numbers are faster but use more memory. None to process all time samples at once.
         - compression, compression_level: see Signal.save()
         """
         assert 'local_seismograms' in dataset.groups, f"Dataset must have group local_seismograms, but didn't. Generate it with EarthquakeSynthesiser.save_request_local_seismograms()"
