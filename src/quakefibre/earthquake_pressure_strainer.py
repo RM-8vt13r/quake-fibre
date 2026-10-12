@@ -335,7 +335,7 @@ class EarthquakePressureStrainer:
                         dataset.groups[variable_name],
                         {Dimension.DIMENSION.name + str(1): batch_edge_start},
                         compression = compression,
-                        compression_level = compresion_level
+                        compression_level = compression_level
                     )
 
     @property
