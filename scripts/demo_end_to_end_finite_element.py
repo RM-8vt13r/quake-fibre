@@ -176,7 +176,7 @@ def obtain_local_seismograms(model, configuration):
                 compression        = arguments.compression,
                 compression_level  = arguments.compression_level
             )
-        return [seismograms_dataset, None, seismograms_dataset.groups['local_seismograms'].variables['samples_real'].shape[local_seismograms_dataset.getncattr('sample_axis')]]
+        return [seismograms_dataset, None, seismograms_dataset.groups['local_seismograms'].variables['samples_real'].shape[seismograms_dataset.getncattr('sample_axis')]]
 
     local_seismograms = earthquake.request_local_seismograms(
             path            = earthquake_path,
