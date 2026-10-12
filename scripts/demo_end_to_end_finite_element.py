@@ -201,8 +201,8 @@ def obtain_fibre_strains(seismograms, model, configuration):
         earthquake.save_strains_from_local_seismograms(
                 dataset             = seismograms_dataset,
                 path                = earthquake_path,
-                timeout_initial     = timeout_initial,
-                timeout_maximum     = timeout_maximum,
+                timeout_initial     = arguments.timeout_initial,
+                timeout_maximum     = arguments.timeout_maximum,
                 spatial_batch_size  = arguments.spatial_batch_size,
                 temporal_batch_size = arguments.temporal_batch_size,
                 compression         = arguments.compression,
