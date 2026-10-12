@@ -379,7 +379,7 @@ class EarthquakeFrictionStrainer:
             batch_stop = min(batch_start + temporal_batch_size, sample_count)
 
             if 'samples_real' in dataset.groups['strains_friction'].variables and \
-                    dataset.groups['strains_pressure'].variables['samples_real'].shape[1] >= batch_stop:
+                    dataset.groups['strains_friction'].variables['samples_real'].shape[1] >= batch_stop:
                 logger.info(f"Friction strains batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))} already on disk, skipping this calculation")
                 continue
 
