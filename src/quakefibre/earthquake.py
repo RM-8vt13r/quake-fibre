@@ -322,8 +322,6 @@ class Earthquake(
     def save_strains_from_local_seismograms(self,
             dataset: nc.Dataset,
             path: Path,
-            timeout_initial: float = None,
-            timeout_maximum: float = None,
             projected_seismogram_initial: Signal = None,
             fibre_state_initial: Signal = None,
             timeout_initial: float = None,
