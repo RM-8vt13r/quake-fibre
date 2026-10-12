@@ -216,7 +216,9 @@ class Earthquake(
             return_water_depths: bool = False,
             return_differential_pressures: bool = False,
             return_projected_seismogram_final: bool = False,
-            return_fibre_state_final: bool = False
+            return_fibre_state_final: bool = False,
+            timeout_initial: float = None,
+            timeout_maximum: float = None
         ) -> Signal:
         """
         Calculate friction- and pressure-induced fibre strain from local seismograms.
@@ -235,6 +237,8 @@ class Earthquake(
         - return_fibre_displacements [bool]: If True, return the axial fibre displacements used to calculate friction-induced strain, shape [C, T, 1].
         - return_projected_seismogram_final [bool]: If True, return the projected seismogram at the very end of the simulation, shape [C, 1, 1].
         - return_fibre_state_final [bool]: If True, return the fibre state (see EarthquakePressureStrainer) at the very end of the simulation.
+        - timeout_initial [float]: time in seconds to wait initially if the bathymetric map request fails, before trying again. See EarthquakePressureStrainer.strains_from_local_seismograms()
+        - timeout_maximum [float]: maximum waiting time in seconds that can be reached by doubling the waiting time repeatedly. See EarthquakePressureStrainer.strains_from_local_seismograms()
         
         Outputs:
         - [Signal] if return_projected_seismograms is True, the obtained projected seismograms in m, shape [C, T, 1].
@@ -294,7 +298,9 @@ class Earthquake(
                     differential_pressures        = differential_pressures,
                     return_normal_accelerations   = return_normal_accelerations,
                     return_water_depths           = return_water_depths,
-                    return_differential_pressures = return_differential_pressures
+                    return_differential_pressures = return_differential_pressures,
+                    timeout_initial               = timeout_initial,
+                    timeout_maximum               = timeout_maximum
                 ))
 
             for return_value in (return_normal_accelerations, return_water_depths, return_differential_pressures):
@@ -316,8 +322,12 @@ class Earthquake(
     def save_strains_from_local_seismograms(self,
             dataset: nc.Dataset,
             path: Path,
+            timeout_initial: float = None,
+            timeout_maximum: float = None,
             projected_seismogram_initial: Signal = None,
             fibre_state_initial: Signal = None,
+            timeout_initial: float = None,
+            timeout_maximum: float = None,
             spatial_batch_size: int = None,
             temporal_batch_size: int = None,
             compression: str = 'zlib',
@@ -332,6 +342,8 @@ class Earthquake(
         Inputs:
         - dataset [nc.Dataset]: the Dataset to save results to and load local seismograms from
         - path, projected_seismogram_initial, fibre_state_initial: See strains_from_local_seismograms()
+        - timeout_initial [float]: time in seconds to wait initially if the bathymetric map request fails, before trying again. See EarthquakePressureStrainer.save_strains_from_local_seismograms()
+        - timeout_maximum [float]: maximum waiting time in seconds that can be reached by doubling the waiting time repeatedly. See EarthquakePressureStrainer.save_strains_from_local_seismograms()
         - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once. See EarthquakePressureStrainer.save_strains_from_local_seismograms()
         - temporal_batch_size [int]: how many time samples to process in memory at a time. Larger numbers are faster but use more memory. None to process all time samples at once. See EarthquakeFrictionStrainer.save_strains_from_local_seismograms()
         - compression, compression_level: see Signal.save()

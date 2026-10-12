@@ -133,8 +133,8 @@ class EarthquakePressureStrainer:
 
     def request_water_depths(self,
                 path: Path,
-                timeout_initial: str = None,
-                timeout_maximum: str = None
+                timeout_initial: float = None,
+                timeout_maximum: float = None
             ) -> Signal:
         """
         Interpreting longitudes and latitudes as chronological path coordinates, obtain seafloor depths at each edge center of this path.
@@ -225,7 +225,9 @@ class EarthquakePressureStrainer:
                 differential_pressures: Signal = None,
                 return_normal_accelerations: bool = False,
                 return_water_depths: bool = False,
-                return_differential_pressures: bool = False
+                return_differential_pressures: bool = False,
+                timeout_initial: float = None,
+                timeout_maximum: float = None
             ) -> list:
         """
         Calculate pressure-induced fibre strain from local seismograms along a path.
@@ -239,7 +241,9 @@ class EarthquakePressureStrainer:
         - return_normal_accelerations [bool]: if True, return the obtained normal accelerations in m/s2.
         - return_water_depths [bool]: if True, return the obtained water depths in m.
         - return_differential_pressures [bool]: if True, return the obtained differential pressures in Pa.
-
+        - timeout_initial [float]: time in seconds to wait initially if the bathymetric map request fails, before trying again
+        - timeout_maximum [float]: maximum waiting time in seconds that can be reached by doubling the waiting time repeatedly
+    
         Outputs:
         - [Signal] if return_normal_accelerations is True, the obtained normal accelerations in m/s2, shape [C-1, T, 1].
         - [Signal] if return_water_depths is True, the obtained water depths in m, shape [C-1, 1, 1].
@@ -252,7 +256,7 @@ class EarthquakePressureStrainer:
             normal_accelerations = self.get_normal_accelerations(path, local_seismograms)
 
         if water_depths is None:
-            water_depths = self.request_water_depths(path)
+            water_depths = self.request_water_depths(path, timeout_initial, timeout_maximum)
         
         if differential_pressures is None:
             differential_pressures = self.get_differential_pressures(path, normal_accelerations, water_depths)
@@ -278,6 +282,8 @@ class EarthquakePressureStrainer:
     def save_strains_from_local_seismograms(self,
                 dataset: nc.Dataset,
                 path: Path,
+                timeout_initial: float = None,
+                timeout_maximum: float = None,
                 spatial_batch_size: int = None,
                 compression: str = 'zlib',
                 compression_level: int = 4
@@ -289,7 +295,7 @@ class EarthquakePressureStrainer:
 
         Inputs:
         - dataset [nc.Dataset]: the Dataset to save results to and load local seismograms from
-        - path: See strains_from_local_seismograms()
+        - path, timeout_initial, timeout_maximum: See strains_from_local_seismograms()
         - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
         - compression, compression_level: see Signal.save()
         """
@@ -319,7 +325,9 @@ class EarthquakePressureStrainer:
                     local_seismograms_batch,
                     return_normal_accelerations = True,
                     return_water_depths = True,
-                    return_differential_pressures = True
+                    return_differential_pressures = True,
+                    timeout_initial = timeout_initial,
+                    timeout_maximum = timeout_maximum
                 )
 
             for variable_batch, variable_name in zip(variables_batch, variable_names):
