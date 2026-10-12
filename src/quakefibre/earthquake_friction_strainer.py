@@ -386,7 +386,7 @@ class EarthquakeFrictionStrainer:
             logger.info(f"Calculating and saving friction strains batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))}")
             local_seismograms_batch = Signal.load(dataset.groups['local_seismograms'], {Dimension.SAMPLES.name: batch_start}, {Dimension.SAMPLES.name: batch_stop})
 
-            variables_batch = self.strains_from_local_seismograms(
+            variables_batch = EarthquakeFrictionStrainer.strains_from_local_seismograms(self,
                     path,
                     local_seismograms_batch,
                     projected_seismogram_initial = projected_seismogram_initial,

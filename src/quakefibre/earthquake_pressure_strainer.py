@@ -320,7 +320,7 @@ class EarthquakePressureStrainer:
             logger.info(f"Calculating and saving pressure strains batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))}")
             local_seismograms_batch = Signal.load(dataset.groups['local_seismograms'], {Dimension.DIMENSION.name + str(1): batch_edge_start}, {Dimension.DIMENSION.name + str(1): batch_edge_stop + 1})
 
-            variables_batch = self.strains_from_local_seismograms(
+            variables_batch = EarthquakePressureStrainer.strains_from_local_seismograms(self,
                     path[batch_edge_start:batch_edge_stop],
                     local_seismograms_batch,
                     return_normal_accelerations = True,

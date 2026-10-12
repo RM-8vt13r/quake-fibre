@@ -346,8 +346,6 @@ class Earthquake(
         - temporal_batch_size [int]: how many time samples to process in memory at a time. Larger numbers are faster but use more memory. None to process all time samples at once. See EarthquakeFrictionStrainer.save_strains_from_local_seismograms()
         - compression, compression_level: see Signal.save()
         """
-        import pdb
-        pdb.set_trace()
         if self.friction_strainer_enabled:
             logger.info("Calculating and saving friction strains")
             EarthquakeFrictionStrainer.save_strains_from_local_seismograms(
@@ -363,8 +361,6 @@ class Earthquake(
         else:
             logger.info("Skipping friction strains, as earthquake friction strainer is disabled")
 
-        import pdb
-        pdb.set_trace()
         if self.pressure_strainer_enabled:
             logger.info("Calculating and saving pressure strains")
             EarthquakePressureStrainer.save_strains_from_local_seismograms(
