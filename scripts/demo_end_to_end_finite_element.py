@@ -266,7 +266,7 @@ def propagate_signal(perturbations, seismograms, model, configuration):
             earthquake_step_stop  = earthquake_step_end + 1
             perturbations = []
             for strain_name in ['strains_friction', 'strains_pressure']:
-                if seismograms_dataset.groups[strain_name].variables['strains'].shape[-1] >= earthquake_step_stop:
+                if seismograms_dataset.groups[strain_name].variables['samples_real'].shape[seismograms_dataset.groups[strain_name].get_ncattr('sample_axis')] >= earthquake_step_stop:
                     perturbations.append(Perturbation.load(seismograms_dataset.groups[strain_name], earthquake_step_start, earthquake_step_stop))
             assert len(perturbations) > 0, f"Tried to load perturbations, but none were available"
 
