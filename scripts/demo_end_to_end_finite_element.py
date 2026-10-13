@@ -211,9 +211,9 @@ def obtain_fibre_strains(seismograms, model, configuration):
 
         strains = []
         if 'strains_friction' in seismograms_dataset.groups:
-            strains.append(seismograms_dataset.groups['strains_friction'].variables['samples_real'])
+            strains.append(Signal.load(seismograms_dataset.groups['strains_friction']))
         if 'strains_pressure' in seismograms_dataset.groups:
-            strains.append(seismograms_dataset.groups['strains_pressure'].variables['samples_real'])
+            strains.append(Signal.load(seismograms_dataset.groups['strains_pressure']))
 
     else:
         strains = earthquake.strains_from_local_seismograms(
