@@ -184,7 +184,7 @@ class Perturbation(Signal):
             )
 
     @classmethod
-    def from_strains_twist(cls, strains: tuple = None, twists: tuple = None) -> tuple:
+    def from_strains_twists(cls, strains: tuple = None, twists: tuple = None) -> tuple:
         """
         Combine a series of strains and twists into a series of Perturbations.
 
