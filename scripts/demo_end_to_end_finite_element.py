@@ -209,11 +209,15 @@ def obtain_fibre_strains(seismograms, model, configuration):
                 compression_level   = arguments.compression_level
             )
 
-        strains = []
-        if 'strains_friction' in seismograms_dataset.groups:
-            strains.append(Signal.load(seismograms_dataset.groups['strains_friction']))
-        if 'strains_pressure' in seismograms_dataset.groups:
-            strains.append(Signal.load(seismograms_dataset.groups['strains_pressure']))
+        # logger.info("Loading saved strains from disk")
+        # strains = []
+        # if 'strains_friction' in seismograms_dataset.groups:
+        #     strains.append(Signal.load(seismograms_dataset.groups['strains_friction']))
+        #     logger.info("Friction-induced strains loaded")
+        # if 'strains_pressure' in seismograms_dataset.groups:
+        #     strains.append(Signal.load(seismograms_dataset.groups['strains_pressure']))
+        #     logger.info("Pressure-induced strains loaded")
+        return None
 
     else:
         strains = earthquake.strains_from_local_seismograms(
