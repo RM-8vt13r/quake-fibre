@@ -40,31 +40,6 @@ class PerturbationEvent(ABC):
         """
         return None
 
-    def strains_twists_to_perturbations(self, strains: tuple = None, twists: tuple = None) -> tuple:
-        """
-        Combine a series of strains and twists into a series of Perturbations.
-
-        Inputs:
-        - strains [tuple]: the strains, each of which represented by a Signal of shape [C - 1, T, 1]
-        - twists [tuple]: the twists, each of which represented by a Signal of shape [C - 1, T, 1]
-
-        Outputs:
-        - [tuple] Perturbations, one per strain/twist pair.
-        """
-        assert strains is None or twists is None or (len(strains) == len(twists) and np.all([(strain.shape == twist.shape) & (strain.sample_rate == twist.sample_rate) for strain, twist in enumerate(strains, twists)])), f"Strains and twists must have the same shape and sample rate"
-        if strains is None: strains = [None] * len(twists)
-        if twists is None:  twists = [None] * len(strains)
-
-        perturbations = [Perturbation(
-                strains     = strain.samples_time[:, :, 0] if strain is not None else None,
-                twists      = twist.samples_time[:, :, 0] if twist is not None else None,
-                sample_rate = strain.sample_rate,
-                domain      = strain.domain
-            ) for strain, twist in zip(strains, twists)]
-
-        logger.debug("Returning perturbations")
-        return perturbations
-
     def request_perturbations(self, path: Path, *args, **kwargs) -> tuple:
         """
         Obtain the perturbations over time along a given path.
@@ -79,4 +54,4 @@ class PerturbationEvent(ABC):
         """
         strains = self.request_fibre_strains(path, *args, **kwargs)
         twists  = self.request_fibre_twists(path, *args, **kwargs)
-        return strains_twists_to_perturbations(strains, twists)
+        return Perturbation.from_strains_twist(strains, twists)

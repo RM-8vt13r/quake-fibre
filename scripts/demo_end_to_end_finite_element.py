@@ -264,12 +264,13 @@ def propagate_signal(perturbations, seismograms, model, configuration):
             earthquake_step_end_candidates   = np.argwhere(earthquake_path.centre_positions >= fibre.step_path.centre_positions[step_stop - 1])
             earthquake_step_end   = earthquake_step_end_candidates[0, 0]    if len(earthquake_step_end_candidates)   > 0 else earthquake_path.edge_count - 1
             earthquake_step_stop  = earthquake_step_end + 1
-            perturbations = []
+            strains = []
             for strain_name in ['strains_friction', 'strains_pressure']:
                 if seismograms_dataset.groups[strain_name].variables['samples_real'].shape[seismograms_dataset.groups[strain_name].getncattr('sample_axis')] >= earthquake_step_stop:
                     # perturbations.append(Perturbation.load(seismograms_dataset.groups[strain_name], earthquake_step_start, earthquake_step_stop))
-                    perturbations.append(Perturbation.f(start_time = 0, ))
-            assert len(perturbations) > 0, f"Tried to load perturbations, but none were available"
+                    strains.append(Signal.load(seismograms_dataset.groups[strain_name], {Dimension.DIMENSION.name + str(1): earthquake_step_start}, {Dimension.DIMENSION.name + str(1): earthquake_step_stop}))
+            assert len(strains) > 0, f"Tried to load strains, but none were available"
+            perturbations = Perturbation.from_strains_twists(strains)
 
         logger.info("Interpolating perturbations")
         piece_perturbations = []

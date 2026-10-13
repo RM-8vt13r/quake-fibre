@@ -18,9 +18,9 @@ from .dataset import create_attributes, create_dimensions, create_variables, wri
 class Perturbation(Signal):
     def __init__(self,
                 start_time: float = 0,
-                strains: np.ndarray = None,
-                twists: np.ndarray = None,
-                sample_rate: float = 1,
+                strains: (np.ndarray, Signal) = None,
+                twists: (np.ndarray, Signal) = None,
+                sample_rate: float = None,
                 domain: Domain = Domain.TIME
             ):
         """
@@ -28,9 +28,9 @@ class Perturbation(Signal):
 
         Inputs:
         - start_time [float]: Absolute time in seconds at which this perturbation starts
-        - strains [np.ndarray] or [cp.ndarray]: None, or material strains imposed on each fibre section over time, shape [K, T] with K fibre steps and T time samples. Birefringence in fibres is scaled by 1 + photoelasticity * strains.
-        - twists [np.ndarray] or [cp.ndarray]: None, or additive perturbations in radians to the major birefringence axes angles after each fibre step. Shape [K, T].
-        - sample_rate [float]: the sample frequency in Hz.
+        - strains [np.ndarray], [cp.ndarray], or [Signal]: None, or material strains imposed on each fibre section over time, shape [K, T] with K fibre steps and T time samples if an ndarray, or shape [K, T, 1] if a Signal. Birefringence in fibres is scaled by 1 + photoelasticity * strains.
+        - twists [np.ndarray], [cp.ndarray], or [Signal]: None, or additive perturbations in radians to the major birefringence axes angles after each fibre step. Shape [K, T] if an ndarray, or shape [K, T, 1] if a Signal.
+        - sample_rate [float]: the sample frequency in Hz. If None, strains and/or twists must be a Signal
         - domain [Domain]: domain (time or frequency) in which samples is given.
         """
         self._start_time = start_time
@@ -182,6 +182,32 @@ class Perturbation(Signal):
                 twists = twists,
                 **{key: dataset.getncattr(key) for key in dataset.ncattrs()}
             )
+
+    @classmethod
+    def from_strains_twist(cls, strains: tuple = None, twists: tuple = None) -> tuple:
+        """
+        Combine a series of strains and twists into a series of Perturbations.
+
+        Inputs:
+        - strains [tuple]: the strains, each of which represented by a Signal of shape [C - 1, T, 1]
+        - twists [tuple]: the twists, each of which represented by a Signal of shape [C - 1, T, 1]
+
+        Outputs:
+        - [tuple] Perturbations, one per strain/twist pair.
+        """
+        assert strains is None or twists is None or (len(strains) == len(twists) and np.all([(strain.shape == twist.shape) & (strain.sample_rate == twist.sample_rate) for strain, twist in enumerate(strains, twists)])), f"Strains and twists must have the same shape and sample rate"
+        if strains is None: strains = [None] * len(twists)
+        if twists is None:  twists = [None] * len(strains)
+
+        perturbations = [Perturbation(
+                strains     = strain.samples_time[:, :, 0] if strain is not None else None,
+                twists      = twist.samples_time[:, :, 0] if twist is not None else None,
+                sample_rate = strain.sample_rate,
+                domain      = strain.domain
+            ) for strain, twist in zip(strains, twists)]
+
+        logger.debug("Returning perturbations")
+        return perturbations
 
     @property
     def start_time(self):
