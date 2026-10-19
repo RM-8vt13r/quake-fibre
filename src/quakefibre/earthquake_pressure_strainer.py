@@ -42,18 +42,20 @@ class EarthquakePressureStrainer:
         assert 'water_compressible'          in parameters['EARTHQUAKE'], "'water_compressible' is missing from parameters section 'EARTHQUAKE'"
         assert 'pressure_strain_coefficient' in parameters['EARTHQUAKE'], "'pressure_strain_coefficient' is missing from parameters section 'EARTHQUAKE'."
         assert 'ray_resolution'              in parameters['EARTHQUAKE'], "'ray_resolution' is missing from parameters section 'EARTHQUAKE'"
+        assert 'water_damping'               in parameters['EARTHQUAKE'], "'water_damping' is missing from parameters section 'EARTHQUAKE'"
         
         self._water_sound_velocity = parameters.getfloat('EARTHQUAKE', 'water_sound_velocity') # Speed of sound through water at the ocean floor in m / s
         self._water_density        = parameters.getfloat('EARTHQUAKE', 'water_density') # Water density at the seafloor in kg / m3
         try:
             self._water_depth      = parameters.getfloat('EARTHQUAKE', 'water_depth')   # Depth of the sea in m
         except:
-            self._water_depth           = parameters.get('EARTHQUAKE', 'water_depth') # DAP link to bathymetric map
+            self._water_depth      = parameters.get('EARTHQUAKE', 'water_depth') # DAP link to bathymetric map
             assert 'bathymetry_resolution' in parameters['EARTHQUAKE'], "If water_depth is a DAP link to a bathymetric map, parameter bathymetry_resolution must be defined"
             self._bathymetry_resolution = parameters.getfloat('EARTHQUAKE', 'bathymetry_resolution')
         self._water_compressible   = parameters.getboolean('EARTHQUAKE', 'water_compressible') # Whether the water column is compressible or not
-        self._pressure_strain_coefficient   = parameters.getfloat('EARTHQUAKE', 'pressure_strain_coefficient') # Strain coefficient in 1 / Pa
-        self._ray_resolution             = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
+        self._pressure_strain_coefficient = parameters.getfloat('EARTHQUAKE', 'pressure_strain_coefficient') # Strain coefficient in 1 / Pa
+        self._ray_resolution       = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
+        self._water_damping        = parameters.getfloat('EARTHQUAKE', 'water_damping') # Correction factor to introduce losses in the water column
 
         for field in (
                 '_water_sound_velocity',
@@ -62,6 +64,7 @@ class EarthquakePressureStrainer:
             assert getattr(self, field) > 0, f"{field} must be >0, but was {field}"
         assert isinstance(self.water_depth, str) or self.water_depth > 0, f"water_depth must be >0, but was {self.water_depth}"
         assert self._ray_resolution > 0 and self._ray_resolution <= 180, f"ray_resolution must be between 0 and 180, but was {self._ray_resolution}"
+        assert self._water_damping >= 0, f"water_damping must be at least 0, but was {self._water_damping}"
 
     def _build_ray_parameter_table(self):
         if (EarthquakePressureStrainer.RAY_PARAMETERS is None or EarthquakePressureStrainer.RAY_PARAMETERS[1] - EarthquakePressureStrainer.RAY_PARAMETERS[0] > self._ray_resolution) and self.water_compressible:
@@ -186,10 +189,11 @@ class EarthquakePressureStrainer:
             distance_angles = op.geodetics.base.locations2degrees(path.centre_latitudes, path.centre_longitudes, self.event.preferred_origin().latitude, self.event.preferred_origin().longitude) # [C-1]
             ray_parameters  = np.interp(distance_angles, EarthquakePressureStrainer.RAY_ANGLES, EarthquakePressureStrainer.RAY_PARAMETERS) # [C-1]
 
-            constants = np.sqrt(1 - ray_parameters ** 2 * self.water_sound_velocity ** 2)[:, None, None] # 1, [C-1, 1, 1]
+            constants = normal_accelerations.frequency_angular[None, :, None] * water_depths.samples_time * np.sqrt(1 - ray_parameters ** 2 * self.water_sound_velocity ** 2)[:, None, None] / self.water_sound_velocity # 1, [C-1, 1, 1]
+            correction_factors = constants / np.tan(constants)
             np.divide( # Pa * rad * m / s / (rad / s * m) = Pa, 
-                differential_pressures.samples_frequency * self.water_sound_velocity * np.tan(normal_accelerations.frequency_angular[None, :, None] * water_depths.samples_time * constants / self.water_sound_velocity), # Pa * m / s * tan(rad / s * m * 1 / (m / s)) = Pa * rad * m / s, [C-1, T, 1] * [1] * tan([1, T, 1] * [C-1, 1, 1] * [C-1, 1, 1] / [1])
-                normal_accelerations.frequency_angular[None, :, None] * water_depths.samples_time * constants, # rad / s * m, [1, T, 1] * [C-1, 1, 1] * [C-1, 1, 1]
+                differential_pressures.samples_frequency, # Pa * m / s * tan(rad / s * m * 1 / (m / s)) = Pa * rad * m / s, [C-1, T, 1] * [1] * tan([1, T, 1] * [C-1, 1, 1] * [C-1, 1, 1] / [1])
+                np.sqrt(correction_factors ** 2 + self.water_damping ** 2), # rad / s * m, [1, T, 1] * [C-1, 1, 1] * [C-1, 1, 1]
                 out = differential_pressures.samples_frequency,
                 where = normal_accelerations.frequency_angular[None, :, None] != 0
             )
@@ -414,3 +418,14 @@ class EarthquakePressureStrainer:
     @pressure_strain_coefficient.setter
     def pressure_strain_coefficient(self, value):
         raise AttributeError("Cannot change strain coefficient after instantiation; create a new instance instead")
+
+    @property
+    def water_damping(self):
+        """
+        [float] Correction factor to introduce losses in the water column
+        """
+        return self._water_damping
+
+    @water_damping.setter
+    def water_damping(self, value):
+        raise AttributeError("Cannot change water damping after instantiation; create a new instance instead")
