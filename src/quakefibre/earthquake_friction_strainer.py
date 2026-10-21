@@ -381,6 +381,8 @@ class EarthquakeFrictionStrainer:
             if 'samples_real' in dataset.groups['strains_friction'].variables and \
                     dataset.groups['strains_friction'].variables['samples_real'].shape[1] >= batch_stop:
                 logger.info(f"Friction strains batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))} already on disk, skipping this calculation")
+                projected_seismogram_initial = Signal.load(dataset.groups['projected_seismograms_final'])
+                fibre_state_initial          = Signal.load(dataset.groups['fibre_state_final'])
                 continue
 
             logger.info(f"Calculating and saving friction strains batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))}")
@@ -399,10 +401,20 @@ class EarthquakeFrictionStrainer:
 
             for variable_batch, variable_name in zip(variables_batch, variable_names):
                 if variable_name == 'projected_seismograms_final':
+                    variable_batch.save(
+                            dataset.groups[variable_name],
+                            compression = compression,
+                            compression_level = compression_level
+                        )
                     projected_seismograms_initial = variable_batch
                     continue
 
                 if variable_name == 'fibre_state_final':
+                    variable_batch.save(
+                            dataset.groups[variable_name],
+                            compression = compression,
+                            compression_level = compression_level
+                        )
                     fibre_state_initial = variable_batch
                     continue
 
