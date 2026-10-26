@@ -220,7 +220,7 @@ class EarthquakeFrictionStrainer:
             
             # Calculate the new plastic cable displacements
             bond_forces = self.bond_stiffness * (projected_seismogram[1:-1] - fibre_state_winkler.samples_time[1:-1, 0, 0])
-            fibre_state_winkler.samples_time[1:-1, 1, 1] = fibre_state_winkler.samples_time[1:-1, 0, 1] + self.winkler_time_step * (fibre_state_winkler.samples_time[1:-1, 0, 2] - projected_seismogram_derivative[1:-1]) * np.heaviside(bond_force_maximum - np.abs(bond_forces), 1)
+            fibre_state_winkler.samples_time[1:-1, 1, 1] = fibre_state_winkler.samples_time[1:-1, 0, 1] + self.winkler_time_step * (fibre_state_winkler.samples_time[1:-1, 0, 2] - projected_seismogram_derivative[1:-1]) * np.heaviside(np.abs(bond_forces) - bond_force_maximum, 1)
             fibre_state_winkler.samples_time[   0, 1, 1] = 0
             fibre_state_winkler.samples_time[  -1, 1, 1] = 0
 
