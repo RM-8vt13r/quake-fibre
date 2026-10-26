@@ -149,7 +149,7 @@ def create_simulator(configuration):
                 fibre.save(fibre_dataset, compression = arguments.compression, compression_level = arguments.compression_level)
     
     earthquake = Earthquake(parameters)
-    assert earthquake.friction_strainer_enabled and earthquake.pressure_strainer_enabled, f"Script only supports cases where both friction and pressure strain are applied"
+    assert earthquake.friction_strainer and earthquake.pressure_strainer, f"Script only supports cases where both friction and pressure strain are applied"
     earthquake_path = fibre.path.interpolated(parameters.getfloat('EARTHQUAKE', 'step_length'))
     
     # Transmit a continuous-wave signal
