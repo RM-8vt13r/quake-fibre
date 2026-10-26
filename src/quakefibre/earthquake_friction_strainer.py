@@ -195,10 +195,6 @@ class EarthquakeFrictionStrainer:
             fibre_state_winkler.samples_time[   0, 1, 0] = projected_seismogram[ 0]
             fibre_state_winkler.samples_time[  -1, 1, 0] = projected_seismogram[-1]
 
-            if np.any(np.isinf(fibre_state_winkler.samples_time[:, 1, 0])):
-                import pdb
-                pdb.set_trace()
-
             # Obtain the projected seismogram at the next subsample
             if seismogram_sample_index == projected_seismograms.sample_count - 1:
                 fibre_state_winkler.samples_time[:, 1, 1] = 0. # We cannot update plastic displacement in the last step; treat the final step's total displacement as fully elastic
@@ -224,16 +220,8 @@ class EarthquakeFrictionStrainer:
             fibre_state_winkler.samples_time[   0, 1, 1] = 0
             fibre_state_winkler.samples_time[  -1, 1, 1] = 0
 
-            if np.any(np.isinf(fibre_state_winkler.samples_time[:, 1, 1])):
-                import pdb
-                pdb.set_trace()
-
             # Calculate the new elastic cable displacements
             fibre_state_winkler.samples_time[:, 1, 0] -= fibre_state_winkler.samples_time[:, 1, 1] # Subtract plastic displacement from total displacement to get elastic displacement
-
-            if np.any(np.isinf(fibre_state_winkler.samples_time[:, 1, 0])):
-                import pdb
-                pdb.set_trace()
 
             # Calculate the new cable accelerations
             bond_forces_next = self.bond_stiffness * (projected_seismogram_next - fibre_state_winkler.samples_time[:, 1, 0])
@@ -243,16 +231,8 @@ class EarthquakeFrictionStrainer:
             fibre_state_winkler.samples_time[1:  , 1, 3] += accelerator_diagonals[2, :-1] * np.sum(fibre_state_winkler.samples_time[ :-1, 1, :2], axis = 1)
             fibre_state_winkler.samples_time[ :  , 1, 3] /= area_times_density
 
-            if np.any(np.isinf(fibre_state_winkler.samples_time[:, 1, 3])):
-                import pdb
-                pdb.set_trace()
-
             # Calculate the new cable velocities
             fibre_state_winkler.samples_time[:, 1, 2] = fibre_state_winkler.samples_time[:, 0, 2] + self.winkler_time_step / 2 * np.sum(fibre_state_winkler.samples_time[:, :, 3], axis = 1)
-
-            if np.any(np.isinf(fibre_state_winkler.samples_time[:, 1, 2])):
-                import pdb
-                pdb.set_trace()
 
         logger.debug("Returning fibre displacements")
         return fibre_displacements, fibre_state_winkler[-1:]
