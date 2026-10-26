@@ -80,6 +80,57 @@ class Earthquake(PerturbationEvent):
                     timeout_maximum = timeout_maximum
                 )
 
+    def request_local_seismograms(self,
+                path: Path,
+                duration: float = None,
+                batch_size: int = None,
+                worker_count: int = 1,
+                request_delay: float = 0.1,
+                timeout_initial: float = None,
+                timeout_maximum: float = None
+            ) -> Signal:
+        """
+        Request seismograms from Syngine at specified coordinates, on the local (longitude, latitude, normal) axes at each coordinate.
+
+        Inputs:
+        - path [Path]: coordinates, length C
+        - duration [float]: duration from the earthquake origin for which to synthesize seismograms. If None, synthesize the whole event.
+        - batch_size [int]: how many seismograms to request simultaneously from Syngine; defaults to C. Larger numbers are faster but yield longer wait times per request.
+        - worker_count [int]: how many Syngine requests to make at most in parallel
+        - request_delay [float]: minimum delay in seconds between launching two Syngine requests
+        - timeout_initial [float]: timeout in seconds to wait after a failed Syngine request, before trying again. Each failed attempt, the timeout is doubled (exponential backoff).
+        - timeout_maximum [float]: Upper bound on the exponential backoff timeout (see timeout_initial).
+        
+        Outputs:
+        - [Signal] signal containing all three displacement components in m, shape [C, T, D] where D indexes longitudinal, latitudinal, and normal components in that order.
+        """
+        return self.earthquake_synthesiser.request_local_seismograms(path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum)
+
+    def save_request_local_seismograms(self,
+                dataset: nc.Dataset,
+                path: Path,
+                duration: float = None,
+                batch_size: int = None,
+                worker_count: int = 1,
+                request_delay: float = 0.1,
+                timeout_initial: float = None,
+                timeout_maximum: float = None,
+                spatial_batch_size: int = None,
+                compression: str = 'zlib',
+                compression_level: int = 4
+            ):
+        """
+        Call request_local_seismograms() and save the result to disk.
+        Allows spatially batched calls to limit memory usage.
+
+        Inputs:
+        - dataset_local_seismograms [nc.Dataset]: the Dataset to save results to
+        - path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum: See request_local_seismograms()
+        - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
+        - compression, compression_level: see Signal.save()
+        """
+        self.earthquake_synthesiser.save_request_local_seismograms(dataset, path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum, spatial_batch_size, compression, compression_level)
+
     def strains_from_local_seismograms(self,
             path: Path,
             local_seismograms: Signal,
