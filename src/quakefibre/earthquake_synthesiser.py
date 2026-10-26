@@ -332,7 +332,7 @@ class EarthquakeSynthesiser:
         Allows spatially batched calls to limit memory usage.
 
         Inputs:
-        - dataset [nc.Dataset]: the Dataset to save results to
+        - dataset_local_seismograms [nc.Dataset]: the Dataset to save results to
         - path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum: See request_local_seismograms()
         - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
         - compression, compression_level: see Signal.save()
@@ -341,13 +341,11 @@ class EarthquakeSynthesiser:
         assert isinstance(spatial_batch_size, (int, np.integer)), f"spatial_batch_size must be int, but was {type(spatial_batch_size)}"
         assert spatial_batch_size >= 2, f"spatial_batch_size must be at least 2, but was {spatial_batch_size}"
 
-        create_groups(dataset, 'local_seismograms')
-
         for batch_index, batch_vertex_start in enumerate(range(0, path.vertex_count, spatial_batch_size)):
             batch_vertex_stop = min(batch_vertex_start + spatial_batch_size, path.vertex_count)
 
-            if 'samples_real' in dataset.groups['local_seismograms'].variables and \
-                    dataset.groups['local_seismograms'].variables['samples_real'].shape[0] >= batch_vertex_stop:
+            if 'samples_real' in dataset.variables and \
+                    dataset.variables['samples_real'].shape[0] >= batch_vertex_stop:
                 logger.info(f"Local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))} already on disk, skipping this request")
                 continue
 
@@ -363,7 +361,7 @@ class EarthquakeSynthesiser:
                 )
 
             local_seismograms_batch.save(
-                    dataset.groups['local_seismograms'],
+                    dataset,
                     {Dimension.DIMENSION.name + str(1): batch_vertex_start},
                     compression = compression,
                     compression_level = compression_level
