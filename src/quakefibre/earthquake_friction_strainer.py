@@ -175,6 +175,8 @@ class EarthquakeFrictionStrainer:
         seismogram_sample_index = 0
         seismogram_subsample_index = 0
         for _ in tqdm(range((projected_seismograms.sample_count - 1) * winkler_oversampling), desc = "Simulating axial pull from cable-floor interactions"): # sample_count - 1 because one sample was prepended earlier for interpolation purposes.
+            import pdb
+            pdb.set_trace()
             # Save the fibre displacement if this subsample coincides with a seismogram sample, and update (sub)sample index
             if seismogram_subsample_index == winkler_oversampling:
                 fibre_displacements.samples_time[:, seismogram_sample_index, 0] = fibre_state_winkler.samples_time[:, 1, 0] + fibre_state_winkler.samples_time[:, 1, 1]
@@ -211,6 +213,8 @@ class EarthquakeFrictionStrainer:
                         [(1 - alpha), alpha]
                     )
 
+            import pdb
+            pdb.set_trace()
             # Time derivative of the seismogram
             projected_seismogram_derivative = (projected_seismogram_next - projected_seismogram) / self.winkler_time_step
             
