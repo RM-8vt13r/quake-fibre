@@ -104,7 +104,7 @@ class Earthquake(PerturbationEvent):
         Outputs:
         - [Signal] signal containing all three displacement components in m, shape [C, T, D] where D indexes longitudinal, latitudinal, and normal components in that order.
         """
-        return self.earthquake_synthesiser.request_local_seismograms(path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum)
+        return self.synthesiser.request_local_seismograms(path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum)
 
     def save_request_local_seismograms(self,
                 dataset: nc.Dataset,
@@ -129,7 +129,7 @@ class Earthquake(PerturbationEvent):
         - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
         - compression, compression_level: see Signal.save()
         """
-        self.earthquake_synthesiser.save_request_local_seismograms(dataset, path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum, spatial_batch_size, compression, compression_level)
+        self.synthesiser.save_request_local_seismograms(dataset, path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum, spatial_batch_size, compression, compression_level)
 
     def strains_from_local_seismograms(self,
             path: Path,
@@ -308,6 +308,17 @@ class Earthquake(PerturbationEvent):
                 )
         else:
             logger.info("Skipping pressure strains, as earthquake pressure strainer is disabled")
+
+    @property
+    def synthesiser(self):
+        """
+        [bool] The EarthquakeSynthesiser associated with this Earthquake, which obtains seismograms along a fibre using Syngine.
+        """
+        return self._synthesiser
+
+    @synthesiser.setter
+    def synthesiser(self, value):
+        raise AttributeError("Cannot change synthesiser after instantiation; create a new instance instead")
 
     @property
     def friction_strainer(self):
