@@ -160,13 +160,13 @@ class EarthquakeFrictionStrainer:
 
         # Build a matrix which calculates the acceleration vector from a displacement vector
         accelerator_diagonals = np.full(shape = (3, path.vertex_count), fill_value = area_times_youngs_modulus) # [3, C]
-        accelerator_diagonals[0, 1:-1] *=  2 / (path.lengths[1:]  * (path.lengths[:-1] + path.lengths[1:]))
-        accelerator_diagonals[0,   -1] /=  path.lengths[-1] ** 2
-        accelerator_diagonals[1, 1:-1] *= -2 / (path.lengths[:-1] * path.lengths[1:])
-        accelerator_diagonals[1,    0] *= -2 / (path.lengths[ 0] ** 2)
-        accelerator_diagonals[1,   -1] *= -2 / (path.lengths[-1] ** 2)
-        accelerator_diagonals[2, 1:-1] *=  2 / (path.lengths[:-1] * (path.lengths[:-1] + path.lengths[1:]))
-        accelerator_diagonals[2,    0] /=  path.lengths[0] ** 2
+        accelerator_diagonals[0, 1:-1] *=  2 / (path.lengths[1:]  * (path.lengths[:-1] + path.lengths[1:]) * 1000 * 1000) # times 1000 to convert from km to m
+        accelerator_diagonals[0,   -1] /=  (path.lengths[-1] * 1000) ** 2
+        accelerator_diagonals[1, 1:-1] *= -2 / (path.lengths[:-1] * path.lengths[1:] * 1000 * 1000)
+        accelerator_diagonals[1,    0] *= -2 / ((path.lengths[ 0] * 1000) ** 2)
+        accelerator_diagonals[1,   -1] *= -2 / ((path.lengths[-1] * 1000) ** 2)
+        accelerator_diagonals[2, 1:-1] *=  2 / (path.lengths[:-1] * (path.lengths[:-1] + path.lengths[1:]) * 1000 * 1000)
+        accelerator_diagonals[2,    0] /=  (path.lengths[0] * 1000) ** 2
         
         # Initialise seismogram variables
         projected_seismogram = None
@@ -252,7 +252,7 @@ class EarthquakeFrictionStrainer:
         - [Signal] signal containing fibre strain, shape [C-1, T, 1].
         """
         fibre_strains = Signal(
-            samples = np.diff(fibre_displacements.samples_time, axis = 0) / path.lengths[:, None, None],
+            samples = np.diff(fibre_displacements.samples_time, axis = 0) / (path.lengths[:, None, None] * 1000),
             sample_rate = fibre_displacements.sample_rate
         )
 
@@ -370,7 +370,7 @@ class EarthquakeFrictionStrainer:
             logger.info(f"Calculating and saving friction strains batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))}")
             local_seismograms_batch = Signal.load(dataset_local_seismograms, {Dimension.SAMPLES.name: batch_start}, {Dimension.SAMPLES.name: batch_stop})
 
-            variables_batch = EarthquakeFrictionStrainer.strains_from_local_seismograms(self,
+            variables_batch = self.strains_from_local_seismograms(
                     path,
                     local_seismograms_batch,
                     projected_seismogram_initial = projected_seismogram_initial,
