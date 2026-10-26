@@ -32,13 +32,13 @@ class EarthquakeSynthesiser:
         - datacentre [str]: Identifier of the datacentre from which to download the event; see https://docs.obspy.org/packages/obspy.clients.fdsn.html
         - model [str]: Earth model for Syngine to use from https://ds.iris.edu/ds/products/syngine/#earth. The model dictates at what depth seismograms are synthesised (usually the ocean floor or surface)
         """
+        logger.info("Creating EarthquakeSynthesiser")
+
         assert 'EARTHQUAKE' in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'event' in parameters['EARTHQUAKE'], "'event' is missing from parameters section 'EARTHQUAKE'."
         assert 'catalog' in parameters['EARTHQUAKE'], "'catalog' is missing from parameters section 'EARTHQUAKE'."
         assert 'datacentre' in parameters['EARTHQUAKE'], "'datacentre' is missing from parameters section 'EARTHQUAKE'"
         assert 'model' in parameters['EARTHQUAKE'], "'model' is missing from parameters section 'EARTHQUAKE'."
-
-        logger.info("Creating earthquake requester")
 
         self.datacentre = parameters.get('EARTHQUAKE', 'datacentre')
         self.catalog    = parameters.get('EARTHQUAKE', 'catalog')

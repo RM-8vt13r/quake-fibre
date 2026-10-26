@@ -30,6 +30,8 @@ class EarthquakeFrictionStrainer:
         - cable_youngs_moduli [list<float>]: Young's modulus for each cable layer in Pa
         - cable_densities [float]: Density for each cable layer in kg / m3
         """
+        logger.info("Creating EarthquakeFrictionStrainer")
+
         assert 'EARTHQUAKE'             in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'bond_stiffness'         in parameters['EARTHQUAKE'], "'bond_stiffness' is missing from parameters section 'EARTHQUAKE'."
         assert 'bond_adhesion_cohesion' in parameters['EARTHQUAKE'], "'bond_adhesion_cohesion' is missing from parameters section 'EARTHQUAKE'."

@@ -35,6 +35,8 @@ class EarthquakePressureStrainer:
         - pressure_strain_coefficient [float]: Coupling coefficient from pressure to strain in 1 / Pa
         - ray_resolution [float]: EarthquakePressureStrainer generates a lookup table upon creation; ray_resolution is the angle step size for this table in degrees
         """
+        logger.info("Creating EarthquakePressureStrainer")
+
         assert 'EARTHQUAKE'                  in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'water_sound_velocity'        in parameters['EARTHQUAKE'], "'water_sound_velocity' is missing from parameters section 'EARTHQUAKE'."
         assert 'water_density'               in parameters['EARTHQUAKE'], "'water_density' is missing from parameters section 'EARTHQUAKE'."
