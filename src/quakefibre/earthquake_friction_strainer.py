@@ -159,7 +159,7 @@ class EarthquakeFrictionStrainer:
         bond_force_maximum = np.pi * cable_diameter * self.bond_adhesion_cohesion
 
         # Build a matrix which calculates the acceleration vector from a displacement vector
-        accelerator_diagonals = np.full(shape = (3, path.vertex_count), fill_value = area_times_young_modulus) # [3, C]
+        accelerator_diagonals = np.full(shape = (3, path.vertex_count), fill_value = area_times_youngs_modulus) # [3, C]
         accelerator_diagonals[0, 1:-1] *=  2 / (path.lengths[1:]  * (path.lengths[:-1] + path.lengths[1:]))
         accelerator_diagonals[0,   -1] /=  path.lengths[-1] ** 2
         accelerator_diagonals[1, 1:-1] *= -2 / (path.lengths[:-1] * path.lengths[1:])
