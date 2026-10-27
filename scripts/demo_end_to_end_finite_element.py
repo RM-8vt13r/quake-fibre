@@ -10,7 +10,7 @@ import sys
 import time
 import logging
 
-from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension
+from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension, exponential_backoff
 
 import numpy as np
 try:
@@ -169,7 +169,7 @@ def obtain_local_seismograms(model, configuration):
 
     logger.info("Requesting seismograms")
     if 'seismograms' in arguments:
-        local_seismograms = nc.Dataset(arguments.seismograms, 'a')
+        local_seismograms = exponential_backoff(nc.Dataset, (arguments.seismograms, 'a'), arguments.timeout_initial, arguments.timeout_maximum, (OSError,), "Couldn't open local seismograms dataset in append mode; waiting {} seconds before trying again")
         earthquake.save_request_local_seismograms(
                 dataset            = local_seismograms,
                 path               = earthquake_path,
@@ -183,6 +183,8 @@ def obtain_local_seismograms(model, configuration):
                 compression        = arguments.compression,
                 compression_level  = arguments.compression_level
             )
+        local_seismograms.close()
+        local_seismograms = nc.Dataset(arguments.seismograms, 'r')
         return local_seismograms
 
     return earthquake.request_local_seismograms(
