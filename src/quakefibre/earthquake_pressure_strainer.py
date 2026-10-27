@@ -45,7 +45,8 @@ class EarthquakePressureStrainer:
         assert 'pressure_strain_coefficient' in parameters['EARTHQUAKE'], "'pressure_strain_coefficient' is missing from parameters section 'EARTHQUAKE'."
         assert 'ray_resolution'              in parameters['EARTHQUAKE'], "'ray_resolution' is missing from parameters section 'EARTHQUAKE'"
         assert 'water_damping'               in parameters['EARTHQUAKE'], "'water_damping' is missing from parameters section 'EARTHQUAKE'"
-        
+        assert 'model'                       in parameters['EARTHQUAKE'], "'model' is missing from parameters section 'EARTHQUAKE'."
+
         self._water_sound_velocity = parameters.getfloat('EARTHQUAKE', 'water_sound_velocity') # Speed of sound through water at the ocean floor in m / s
         self._water_density        = parameters.getfloat('EARTHQUAKE', 'water_density') # Water density at the seafloor in kg / m3
         try:
@@ -53,11 +54,12 @@ class EarthquakePressureStrainer:
         except:
             self._water_depth      = parameters.get('EARTHQUAKE', 'water_depth') # DAP link to bathymetric map
             assert 'bathymetry_resolution' in parameters['EARTHQUAKE'], "If water_depth is a DAP link to a bathymetric map, parameter bathymetry_resolution must be defined"
-            self._bathymetry_resolution = parameters.getfloat('EARTHQUAKE', 'bathymetry_resolution')
-        self._water_compressible   = parameters.getboolean('EARTHQUAKE', 'water_compressible') # Whether the water column is compressible or not
+            self._bathymetry_resolution   = parameters.getfloat('EARTHQUAKE', 'bathymetry_resolution')
+        self._water_compressible          = parameters.getboolean('EARTHQUAKE', 'water_compressible') # Whether the water column is compressible or not
         self._pressure_strain_coefficient = parameters.getfloat('EARTHQUAKE', 'pressure_strain_coefficient') # Strain coefficient in 1 / Pa
-        self._ray_resolution       = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
-        self._water_damping        = parameters.getfloat('EARTHQUAKE', 'water_damping') # Correction factor to introduce losses in the water column
+        self._ray_resolution              = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
+        self._water_damping               = parameters.getfloat('EARTHQUAKE', 'water_damping') # Correction factor to introduce losses in the water column
+        self._model                       = parameters.get('EARTHQUAKE', 'model')
 
         for field in (
                 '_water_sound_velocity',
@@ -432,3 +434,14 @@ class EarthquakePressureStrainer:
     @water_damping.setter
     def water_damping(self, value):
         raise AttributeError("Cannot change water damping after instantiation; create a new instance instead")
+
+    @property
+    def model(self):
+        """
+        [str] The earth model used by Syngine to synthesise seismograms.
+        """
+        return self._model
+
+    @model.setter
+    def model(self, value):
+        raise AttributeError("Cannot change earth model after instantiation; create a new instance instead")
