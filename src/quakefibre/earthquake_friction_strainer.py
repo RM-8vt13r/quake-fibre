@@ -325,6 +325,8 @@ class EarthquakeFrictionStrainer:
                 path: Path,
                 projected_seismogram_initial: Signal = None,
                 fibre_state_initial: Signal = None,
+                timeout_initial: float = None,
+                timeout_maximum: float = None,
                 temporal_batch_size: int = None,
                 compression: str = 'zlib',
                 compression_level: int = 4

@@ -293,6 +293,8 @@ class Earthquake(PerturbationEvent):
                     path,
                     projected_seismogram_initial,
                     fibre_state_initial,
+                    timeout_initial,
+                    timeout_maximum,
                     temporal_batch_size,
                     compression,
                     compression_level
