@@ -113,7 +113,7 @@ class EarthquakeFrictionStrainer:
         - path [Path]: Fibre path with C vertices
         - projected_seismograms [Signal]: Signal containing axial ground displacements in m projected onto the fibre path, shape [C, T, 1].
         - projected_seismogram_initial [Signal]: Signal containing the axial ground displacements in m before the Winkler simulation, shape [C, 1, 1]. Leave None to initialise with zeroes.
-        - fibre_state_initial [np.ndarray]: the axial fibre displacements in m, velocities in m/s and accelerations in m/s^2 at the start of the Winkler simulation, shape [C, 1, D = 4] where D contains elastic displacement, plastic displacement, velocity and acceleration. Leave None to initialise fibre state with zeroes.
+        - fibre_state_initial [np.ndarray]: the axial fibre displacements in m, velocities in m/s and accelerations in m/s^2 at the start of the Winkler simulation, shape [C, 1, D = 4] where D contains total displacement, plastic displacement, velocity and acceleration. Leave None to initialise fibre state with zeroes.
 
         Outputs:
         - [Signal] fibre displacements at every time step in projected_seismograms, shape [C, T, 1]. The first time step has zeroes if fibre_displacements_initial was None, and otherwise it has the last fibre_displacements_initial row element in T'.
@@ -125,7 +125,7 @@ class EarthquakeFrictionStrainer:
         assert np.any(np.isclose(projected_seismograms.sample_time % self.winkler_time_step, (0, self.winkler_time_step))), f"projected_seismograms.sample_time ({projected_seismograms.sample_time}) must be divisible by winkler_time_step ({self.winkler_time_step})"
 
         fibre_state_winkler = Signal(
-                samples = np.zeros(shape = (path.vertex_count, 2, 4), dtype = float), # [C (vertex), T (past/present), D (elastic displacement/plastic displacement/velocity/acceleration)]
+                samples = np.zeros(shape = (path.vertex_count, 2, 4), dtype = float), # [C (vertex), T (past/present), D (total displacement/plastic displacement/velocity/acceleration)]
                 sample_rate = projected_seismograms.sample_rate # Sample rate doesn't affect calculations
             )
 
@@ -159,15 +159,12 @@ class EarthquakeFrictionStrainer:
         bond_force_maximum = np.pi * cable_diameter * self.bond_adhesion_cohesion
 
         # Build a matrix which calculates the acceleration vector from a displacement vector
-        accelerator_diagonals = np.full(shape = (3, path.vertex_count), fill_value = area_times_youngs_modulus) # [3, C]
-        accelerator_diagonals[0, 1:-1] *=  2 / (path.lengths[1:]  * (path.lengths[:-1] + path.lengths[1:]) * 1000 * 1000) # times 1000 to convert from km to m
-        accelerator_diagonals[0,   -1] /=  (path.lengths[-1] * 1000) ** 2
-        accelerator_diagonals[1, 1:-1] *= -2 / (path.lengths[:-1] * path.lengths[1:] * 1000 * 1000)
-        accelerator_diagonals[1,    0] *= -2 / ((path.lengths[ 0] * 1000) ** 2)
-        accelerator_diagonals[1,   -1] *= -2 / ((path.lengths[-1] * 1000) ** 2)
-        accelerator_diagonals[2, 1:-1] *=  2 / (path.lengths[:-1] * (path.lengths[:-1] + path.lengths[1:]) * 1000 * 1000)
-        accelerator_diagonals[2,    0] /=  (path.lengths[0] * 1000) ** 2
-        
+        accelerator_diagonals = np.zeros(shape = (3, path.vertex_count - 2), dtype = float)
+        accelerator_diagonals[:, :]  =  2 / (path.lengths[:-1] + path.lengths[1:]) / 1e3 # [3, C - 2]
+        accelerator_diagonals[0, :] /=  path.lengths[:-1] * 1e3
+        accelerator_diagonals[1, :] *= -1 / (path.lengths[:-1] * 1e3) - 1 / (path.lengths[1:] * 1e3)
+        accelerator_diagonals[2, :] /=  path.lengths[1:] * 1e3
+
         # Initialise seismogram variables
         projected_seismogram = None
         projected_seismogram_next = projected_seismograms.samples_time[:, 0, 0] # [C]
@@ -177,7 +174,7 @@ class EarthquakeFrictionStrainer:
         for _ in tqdm(range((projected_seismograms.sample_count - 1) * winkler_oversampling), desc = "Simulating axial pull from cable-floor interactions"): # sample_count - 1 because one sample was prepended earlier for interpolation purposes.
             # Save the fibre displacement if this subsample coincides with a seismogram sample, and update (sub)sample index
             if seismogram_subsample_index == winkler_oversampling:
-                fibre_displacements.samples_time[:, seismogram_sample_index, 0] = fibre_state_winkler.samples_time[:, 1, 0] + fibre_state_winkler.samples_time[:, 1, 1]
+                fibre_displacements.samples_time[:, seismogram_sample_index, 0] = fibre_state_winkler.samples_time[:, 1, 0]
                 seismogram_subsample_index = 1
                 seismogram_sample_index += 1
             
@@ -191,15 +188,16 @@ class EarthquakeFrictionStrainer:
             fibre_state_winkler.samples_time[:, 0] = fibre_state_winkler.samples_time[:, 1]
 
             # Calculate the new total cable displacements
-            fibre_state_winkler.samples_time[1:-1, 1, 0] = fibre_state_winkler.samples_time[1:-1, 0, 0] + fibre_state_winkler.samples_time[1:-1, 0, 1] + self.winkler_time_step * fibre_state_winkler.samples_time[1:-1, 0, 2] + self.winkler_time_step ** 2 / 2 * fibre_state_winkler.samples_time[1:-1, 0, 3] # The total cable displacement
+            fibre_state_winkler.samples_time[1:-1, 1, 0] = fibre_state_winkler.samples_time[1:-1, 0, 0] + self.winkler_time_step * fibre_state_winkler.samples_time[1:-1, 0, 2] + self.winkler_time_step ** 2 / 2 * fibre_state_winkler.samples_time[1:-1, 0, 3]
             fibre_state_winkler.samples_time[   0, 1, 0] = projected_seismogram[ 0]
             fibre_state_winkler.samples_time[  -1, 1, 0] = projected_seismogram[-1]
 
-            # Obtain the projected seismogram at the next subsample
+            # If this is the last fibre step, skip the rest
             if seismogram_sample_index == projected_seismograms.sample_count - 1:
                 fibre_state_winkler.samples_time[:, 1, 1] = 0. # We cannot update plastic displacement in the last step; treat the final step's total displacement as fully elastic
                 continue
 
+            # Obtain the projected seismogram at the next subsample
             if seismogram_subsample_index == winkler_oversampling:
                 projected_seismogram_next = projected_seismograms.samples_time[:, seismogram_sample_index, 0]
 
@@ -215,24 +213,19 @@ class EarthquakeFrictionStrainer:
             projected_seismogram_derivative = (projected_seismogram_next - projected_seismogram) / self.winkler_time_step
             
             # Calculate the new plastic cable displacements
-            bond_forces = self.bond_stiffness * (projected_seismogram[1:-1] - fibre_state_winkler.samples_time[1:-1, 0, 0])
+            bond_forces = self.bond_stiffness * (projected_seismogram[1:-1] + fibre_state_winkler.samples_time[1:-1, 0, 1] - fibre_state_winkler.samples_time[1:-1, 0, 0])
             fibre_state_winkler.samples_time[1:-1, 1, 1] = fibre_state_winkler.samples_time[1:-1, 0, 1] + self.winkler_time_step * (fibre_state_winkler.samples_time[1:-1, 0, 2] - projected_seismogram_derivative[1:-1]) * np.heaviside(np.abs(bond_forces) - bond_force_maximum, 1)
-            fibre_state_winkler.samples_time[   0, 1, 1] = 0
-            fibre_state_winkler.samples_time[  -1, 1, 1] = 0
-
-            # Calculate the new elastic cable displacements
-            fibre_state_winkler.samples_time[:, 1, 0] -= fibre_state_winkler.samples_time[:, 1, 1] # Subtract plastic displacement from total displacement to get elastic displacement
-
+            
             # Calculate the new cable accelerations
-            bond_forces_next = self.bond_stiffness * (projected_seismogram_next - fibre_state_winkler.samples_time[:, 1, 0])
-            fibre_state_winkler.samples_time[ :  , 1, 3]  = bond_forces_next
-            fibre_state_winkler.samples_time[ :-1, 1, 3] += accelerator_diagonals[0,  1:] * np.sum(fibre_state_winkler.samples_time[1:  , 1, :2], axis = 1)
-            fibre_state_winkler.samples_time[ :  , 1, 3] += accelerator_diagonals[1,   :] * np.sum(fibre_state_winkler.samples_time[ :  , 1, :2], axis = 1)
-            fibre_state_winkler.samples_time[1:  , 1, 3] += accelerator_diagonals[2, :-1] * np.sum(fibre_state_winkler.samples_time[ :-1, 1, :2], axis = 1)
-            fibre_state_winkler.samples_time[ :  , 1, 3] /= area_times_density
+            fibre_state_winkler.samples_time[1:-1, 1, 3]  = self.bond_stiffness * (projected_seismogram_next[1:-1] + fibre_state_winkler.samples_time[1:-1, 1, 1] - fibre_state_winkler.samples_time[1:-1, 1, 0])
+            fibre_state_winkler.samples_time[1:-1, 1, 3] += area_times_youngs_modulus * (accelerator_diagonals[0] * fibre_state_winkler.samples_time[:-2, 1, 0] + accelerator_diagonals[1] * fibre_state_winkler.samples_time[1:-1, 1, 0] + accelerator_diagonals[2] * fibre_state_winkler.samples_time[2:, 1, 0])
+            fibre_state_winkler.samples_time[1:-1, 1, 3] /= area_times_density
 
             # Calculate the new cable velocities
             fibre_state_winkler.samples_time[:, 1, 2] = fibre_state_winkler.samples_time[:, 0, 2] + self.winkler_time_step / 2 * np.sum(fibre_state_winkler.samples_time[:, :, 3], axis = 1)
+
+            # Check stability
+            assert not np.any(np.isinf(fibre_state_winkler.samples_time[:, 1])), f"Winkler foundation was unstable; try decreasing the configured Winkler time step. If you saved any results based on this current simulation, delete them; they are inaccurate."
 
         logger.debug("Returning fibre displacements")
         return fibre_displacements, fibre_state_winkler[-1:]

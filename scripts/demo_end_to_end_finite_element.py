@@ -47,8 +47,6 @@ def read_and_process_input_arguments():
     group_seismograms.add_argument("--overwrite-strains-pressure", help = "If --strains-pressure exists, delete it and rebuild it from scratch.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
     group_seismograms.add_argument("--timeout-initial", help = "First timeout to use, in seconds, during exponential backoff when seismogram request fails", type = float, default = 1., required = False)
     group_seismograms.add_argument("--timeout-maximum", help = "Maximum timeout to use, in seconds, during exponential backoff when seismogram request fails", type = float, default = 600., required = False)
-    group_seismograms.add_argument("--temporal-batch-size", help = "If saving seismograms or friction-related variables to disk using --seismograms, this is the number of time steps to load into memory at a time for processing. Larger = less memory usage, but slower.", type = int, required = False)
-    group_seismograms.add_argument("--spatial-batch-size", help = "If saving pressure-related variables to disk using --seismograms, this is the number of spatial steps to load into memory at a time for processing. Larger = less memory usage, but slower.", type = int, required = False)
     
     group_fibre = parser.add_argument_group("Saving and loading the optical fibre")
     group_fibre.add_argument("--fibre", help = "File path from the current working directory where to save/load fibre realisations (ending with .nc extension). If not defined, don't save or load fibre realisations from disk.", type = str, required = False)
@@ -114,16 +112,6 @@ def read_and_process_input_arguments():
             if getattr(arguments, f'overwrite_{flag}'):
                 logger.warning(f"Flag --overwrite-{flag.replace('_', '-')} was passed, but doesn't do anything as --{flag.replace('_', '-')} wasn't passed")
 
-    if 'temporal_batch_size' not in arguments:
-        arguments.temporal_batch_size = None
-    else:
-        assert arguments.temporal_batch_size > 0, f"--temporal-batch-size must be at least 1, but was {arguments.temporal_batch_size}"
-
-    if 'spatial_batch_size' not in arguments:
-        arguments.spatial_batch_size = None
-    else:
-        assert arguments.spatial_batch_size > 0, f"--spatial-batch-size must be at least 1, but was {arguments.spatial_batch_size}"
-
     # Load system parameters
     parameters = ConfigParser(inline_comment_prefixes = '#')
     parameters.read(arguments.configs)
@@ -182,7 +170,7 @@ def obtain_local_seismograms(model, configuration):
                 request_delay      = parameters.getfloat('EARTHQUAKE', 'request_delay'),
                 timeout_initial    = arguments.timeout_initial,
                 timeout_maximum    = arguments.timeout_maximum,
-                spatial_batch_size = arguments.spatial_batch_size,
+                spatial_batch_size = parameters.getint('EARTHQUAKE', 'spatial_batch_size', fallback = None),
                 compression        = arguments.compression,
                 compression_level  = arguments.compression_level
             )
@@ -199,7 +187,7 @@ def obtain_local_seismograms(model, configuration):
         )
 
 def obtain_fibre_strains(local_seismograms, model, configuration):
-    arguments, _, logger = configuration
+    arguments, parameters, logger = configuration
     _, earthquake, earthquake_path, _ = model
 
     logger.info("Calculating strains")
@@ -213,8 +201,8 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
                 path                      = earthquake_path,
                 timeout_initial           = arguments.timeout_initial,
                 timeout_maximum           = arguments.timeout_maximum,
-                spatial_batch_size        = arguments.spatial_batch_size,
-                temporal_batch_size       = arguments.temporal_batch_size,
+                spatial_batch_size        = parameters.getint('EARTHQUAKE', 'spatial_batch_size', fallback = None),
+                temporal_batch_size       = parameters.getint('EARTHQUAKE', 'temporal_batch_size', fallback = None),
                 compression               = arguments.compression,
                 compression_level         = arguments.compression_level
             )
