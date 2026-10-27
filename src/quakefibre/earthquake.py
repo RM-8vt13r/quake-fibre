@@ -22,12 +22,16 @@ from .earthquake_pressure_strainer import EarthquakePressureStrainer
 logger = logging.getLogger()
 
 class Earthquake(PerturbationEvent):
-    def __init__(self, parameters: ConfigParser):
+    def __init__(self, parameters: ConfigParser, strain_friction: bool = True, strain_pressure: bool = True):
         """
         Initialise the Earthquake. Check documentation of EarthquakeSynthesiser, EarthquakeFrictionStrainer and EarthquakePressureStrainer for the required parameters fields.
         In parameters, if friction_strain_coefficient = 0, fibre strain from cable-floor friction is disabled and cannot be enabled later.
         Similarly if pressure_strain_coefficient = 0, fibre strain from hydrostatic pressure is disabled and cannot be enabled later.
         The total material fibre strain calculated by Earthquake.request_fibre_strains() is friction_strain_coefficient * friction_strain + pressure_strain_coefficient * pressure_strain.
+
+        Inputs:
+        - strain_friction [bool]: whether to initialise and use friction-induced strain
+        - strain_pressure [bool]: whether to initialise and use pressure-induced strain
         """
         logger.info("Initialising Earthquake")
 
@@ -35,6 +39,7 @@ class Earthquake(PerturbationEvent):
         logger.info("Succesfully initialised EarthquakeSynthesiser")
 
         try:
+            assert strain_friction
             self._friction_strainer = EarthquakeFrictionStrainer(parameters)
             logger.info("Succesfully initialised EarthquakeFrictionStrainer")
         except Exception as e:
@@ -43,6 +48,7 @@ class Earthquake(PerturbationEvent):
             # raise e
             
         try:
+            assert strain_pressure
             self._pressure_strainer = EarthquakePressureStrainer(parameters)
             logger.info("Succesfully initialised EarthquakePressureStrainer")
         except Exception as e:
@@ -50,7 +56,7 @@ class Earthquake(PerturbationEvent):
             logger.info("Failed to initialise EarthquakePressureStrainer")
             # raise e
             
-        assert self._friction_strainer or self._pressure_strainer, f"Both EarthquakeFrictionStrainer and EarthquakePressureStrainer failed to initialise"
+        assert self.friction_strainer or self.pressure_strainer, f"Both EarthquakeFrictionStrainer and EarthquakePressureStrainer failed to initialise"
 
     @override
     def request_fibre_strains(self,
