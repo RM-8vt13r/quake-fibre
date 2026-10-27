@@ -10,7 +10,7 @@ import sys
 import time
 import logging
 
-from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension
+from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension, exponential_backoff
 
 import numpy as np
 try:
