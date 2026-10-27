@@ -115,12 +115,7 @@ class EarthquakePressureStrainer:
         return normal_accelerations
 
     def _water_depth_from_bathymetry(self, path):
-        # water_depths = np.full(path.lengths.shape, None, dtype = float)
         with nc.Dataset(self.water_depth, 'r') as bathymetric_map:
-        #     for index, (latitude, longitude) in enumerate(path.centre_coordinates):
-        #         logger.info(f"Obtained bathymetry for coordinate {index} of {path.edge_count}")
-        #         water_depths[index] = bathymetric_map.variables['elevation'][latitude, longitude]
-        
             longitude_step  = int(np.floor(self.bathymetry_resolution_degrees / bathymetric_map.getncattr('geospatial_lon_resolution')))
             longitude_start = int(np.floor((np.min(path.longitudes) - bathymetric_map.getncattr('geospatial_lon_min')) / bathymetric_map.getncattr('geospatial_lon_resolution')))
             longitude_stop  = int(np.ceil((np.max(path.longitudes)  - bathymetric_map.getncattr('geospatial_lon_min')) / bathymetric_map.getncattr('geospatial_lon_resolution'))) + longitude_step
@@ -201,6 +196,8 @@ class EarthquakePressureStrainer:
                 out = differential_pressures.samples_frequency,
                 where = normal_accelerations.frequency_angular[None, :, None] != 0
             )
+
+        differential_pressures.samples[water_depths.samples_time[:, 0, 0] <= 0, :, :] = 0. # There is no water pressure where there is no water
         
         logger.debug("Returning differential pressures")
         return differential_pressures
