@@ -349,7 +349,7 @@ class EarthquakeSynthesiser:
                 logger.info(f"Local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))} already on disk, skipping this request")
                 continue
 
-            logger.info(f"Requesting local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))}")
+            logger.info(f"Requesting local seismograms at coordinates {batch_vertex_start + 1}-{batch_vertex_stop} (batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))})")
             local_seismograms_batch = self.request_local_seismograms(
                     path[batch_vertex_start:batch_vertex_stop - 1],
                     duration,
@@ -360,7 +360,7 @@ class EarthquakeSynthesiser:
                     timeout_maximum
                 )
 
-            logger.info(f"Saving local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))} to disk")
+            logger.info(f"Saving local seismograms at coordinates {batch_vertex_start + 1}-{batch_vertex_stop} (batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))}) to disk")
             local_seismograms_batch.save(
                     dataset,
                     {Dimension.DIMENSION.name + str(1): batch_vertex_start},

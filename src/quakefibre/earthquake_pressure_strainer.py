@@ -326,7 +326,7 @@ class EarthquakePressureStrainer:
                 logger.info(f"Pressure strains batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))} already on disk, skipping this calculation")
                 continue
 
-            logger.info(f"Calculating and saving pressure strains batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))}")
+            logger.info(f"Calculating pressure strains at coordinates {batch_edge_start + 1}-{batch_edge_stop} (batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))})")
             local_seismograms_batch = Signal.load(dataset_local_seismograms, {Dimension.DIMENSION.name + str(1): batch_edge_start}, {Dimension.DIMENSION.name + str(1): batch_edge_stop + 1})
 
             variables_batch = self.strains_from_local_seismograms(
@@ -339,6 +339,7 @@ class EarthquakePressureStrainer:
                     timeout_maximum = timeout_maximum
                 )
 
+            logger.info(f"Saving pressure strains at coordinates {batch_edge_start + 1}-{batch_edge_stop} (batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))}) to disk")
             for variable_batch, variable_name in zip(variables_batch, variable_names):
                 variable_batch.save(
                         dataset_strains.groups[variable_name],

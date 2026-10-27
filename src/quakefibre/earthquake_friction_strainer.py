@@ -350,7 +350,7 @@ class EarthquakeFrictionStrainer:
         create_groups(dataset_strains, variable_names)
 
         sample_count = dataset_local_seismograms.variables['samples_real'].shape[-2]
-        for batch_index, batch_start in enumerate(range(0, dataset_local_seismograms.variables['samples_real'].shape[-2], temporal_batch_size)):
+        for batch_index, batch_start in enumerate(range(0, dataset_local_seismograms.variables['samples_real'].shape[dataset_local_seismograms.getncattr('sample_axis')], temporal_batch_size)):
             batch_stop = min(batch_start + temporal_batch_size, sample_count)
 
             if 'samples_real' in dataset_strains.groups['strains_friction'].variables and \
@@ -360,7 +360,7 @@ class EarthquakeFrictionStrainer:
                 fibre_state_initial          = Signal.load(dataset_strains.groups['fibre_state_final'])
                 continue
 
-            logger.info(f"Calculating and saving friction strains batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))}")
+            logger.info(f"Calculating friction strains at samples {batch_start + 1}-{batch_stop} (batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))})")
             local_seismograms_batch = Signal.load(dataset_local_seismograms, {Dimension.SAMPLES.name: batch_start}, {Dimension.SAMPLES.name: batch_stop})
 
             variables_batch = self.strains_from_local_seismograms(
@@ -374,6 +374,7 @@ class EarthquakeFrictionStrainer:
                     return_fibre_state_final = True
                 )
 
+            logger.info(f"Saving friction strains at samples {batch_start + 1}-{batch_stop} (batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))}) to disk")
             for variable_batch, variable_name in zip(variables_batch, variable_names):
                 if variable_name == 'projected_seismograms_final':
                     variable_batch.save(
