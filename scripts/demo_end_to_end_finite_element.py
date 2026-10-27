@@ -10,7 +10,7 @@ import sys
 import time
 import logging
 
-from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension, exponential_backoff
+from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension
 
 import numpy as np
 try:
@@ -169,9 +169,8 @@ def obtain_local_seismograms(model, configuration):
 
     logger.info("Requesting seismograms")
     if 'seismograms' in arguments:
-        local_seismograms = exponential_backoff(nc.Dataset, (arguments.seismograms, 'a'), arguments.timeout_initial, arguments.timeout_maximum, (OSError,), "Couldn't open local seismograms dataset in append mode; waiting {} seconds before trying again")
         earthquake.save_request_local_seismograms(
-                dataset            = local_seismograms,
+                dataset            = arguments.seismograms,
                 path               = earthquake_path,
                 duration           = parameters.getfloat('EARTHQUAKE', 'duration'),
                 batch_size         = parameters.getint('EARTHQUAKE', 'request_batch_size'),
@@ -183,9 +182,7 @@ def obtain_local_seismograms(model, configuration):
                 compression        = arguments.compression,
                 compression_level  = arguments.compression_level
             )
-        local_seismograms.close()
-        local_seismograms = nc.Dataset(arguments.seismograms, 'r')
-        return local_seismograms
+        return None
 
     return earthquake.request_local_seismograms(
             path            = earthquake_path,
@@ -203,12 +200,10 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
 
     logger.info("Calculating strains")
     if 'strains_friction' in arguments:
-        strains_friction_dataset = nc.Dataset(arguments.strains_friction, 'a')
-        strains_pressure_dataset = nc.Dataset(arguments.strains_pressure, 'a')
         earthquake.save_strains_from_local_seismograms(
-                dataset_local_seismograms = local_seismograms,
-                dataset_strains_friction  = strains_friction_dataset,
-                dataset_strains_pressure  = strains_pressure_dataset,
+                dataset_local_seismograms = arguments.seismograms,
+                dataset_strains_friction  = arguments.strains_friction,
+                dataset_strains_pressure  = arguments.strains_pressure,
                 path                      = earthquake_path,
                 timeout_initial           = arguments.timeout_initial,
                 timeout_maximum           = arguments.timeout_maximum,
@@ -217,14 +212,12 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
                 compression               = arguments.compression,
                 compression_level         = arguments.compression_level
             )
-        local_seismograms.close()
-        return strains_friction_dataset, strains_pressure_dataset
+        return None, None
 
-    strains = earthquake.strains_from_local_seismograms(
+    return earthquake.strains_from_local_seismograms(
             path = path,
             local_seismograms = local_seismograms
         )
-    return earthquake.strains_twists_to_perturbations(strains)
 
 def propagate_signal(perturbations, model, configuration):
     fibre, _, earthquake_path, transmitted_signal = model
@@ -266,7 +259,11 @@ def propagate_signal(perturbations, model, configuration):
             earthquake_step_end   = earthquake_step_end_candidates[0, 0]    if len(earthquake_step_end_candidates)   > 0 else earthquake_path.edge_count - 1
             earthquake_step_stop  = earthquake_step_end + 1
             strains = []
-            for dataset, strain_name in zip((strains_friction, strains_pressure), ('strains_friction', 'strains_pressure')):
+            # for dataset, strain_name in zip((strains_friction, strains_pressure), ('strains_friction', 'strains_pressure')):
+            #     if dataset.groups[strain_name].variables['samples_real'].shape[dataset.groups[strain_name].getncattr('sample_axis')] >= earthquake_step_stop:
+            #         strains.append(Signal.load(dataset.groups[strain_name], {Dimension.DIMENSION.name + str(1): earthquake_step_start}, {Dimension.DIMENSION.name + str(1): earthquake_step_stop}))
+            for dataset_path, strain_name in zip((arguments.strains_friction, arguments.strains_pressure), ('strains_friction', 'strains_pressure')):
+                dataset = exponential_backoff(nc.Dataset, (dataset_path, 'r'), arguments.timeout_initial, arguments.timeout_maximum, (OSError,), "Couldn't open strains dataset in read mode; waiting {} seconds before trying again")
                 if dataset.groups[strain_name].variables['samples_real'].shape[dataset.groups[strain_name].getncattr('sample_axis')] >= earthquake_step_stop:
                     strains.append(Signal.load(dataset.groups[strain_name], {Dimension.DIMENSION.name + str(1): earthquake_step_start}, {Dimension.DIMENSION.name + str(1): earthquake_step_stop}))
             assert len(strains) > 0, f"Tried to load strains, but none were available"
@@ -305,9 +302,9 @@ def propagate_signal(perturbations, model, configuration):
         remaining_time = elapsed_time / (piece_index + 1) * (len(step_starts) - (piece_index + 1))
         logger.info(f"Evaluated {piece_index + 1} of {len(step_starts)} fibre pieces in {round(elapsed_time / 60, 1)} minutes ({round(elapsed_time / 3600, 1)} hours), an estimated {round(remaining_time / 60, 1)} minutes ({round(remaining_time / 3600, 1)} hours) remain")
 
-    if 'seismograms' in arguments:
-        strains_friction.close()
-        strains_pressure.close()
+    # if 'seismograms' in arguments:
+    #     strains_friction.close()
+    #     strains_pressure.close()
 
     if 'GPU' in arguments:
         for propagated_signal in propagated_signals:
