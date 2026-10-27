@@ -58,10 +58,19 @@ def read_and_process_input_arguments():
     group_computation.add_argument("--compression", help = "Compression algorithm to use when saving results, the fibre, and/or perturbations; see https://unidata.github.io/netcdf4-python/#efficient-compression-of-netcdf-variables.", type = str, default = 'zlib', required = False)
     group_computation.add_argument("--compression-level", help = "The level of compression from 0 (no compression, fast read/write, large file) to 9 (maximum compression, slow read/write, small file).", type = int, choices = list(range(10)), default = 4, required = False)
     group_computation.add_argument("--logging-level", help = "At which level to print logging messages.", type = str, choices = ["NOTSET", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"], default = "NOTSET", required = False)
+    group_computation.add_argument("--logging-file", help = "File to save logging messages to.", type = str, default = None, required = False)
     
     arguments = parser.parse_args()
 
-    logging.basicConfig(level = getattr(logging, arguments.logging_level), format='%(asctime)s %(levelname)s %(message)s')
+    logging_parameters = {
+            'level': getattr(logging, arguments.logging_level),
+            'format': '%(asctime)s %(levelname)s %(message)s'
+        }
+    if arguments.logging_file is not None:
+        assert not os.path.exists(arguments.logging_file), f"--logging-file points to an existing file; remove it or specify a different file"
+        logging_parameters = logging_parameters | {'handlers' : [logging.FileHandler(arguments.logging_file)]}
+
+    logging.basicConfig(**logging_parameters)
     logger = logging.getLogger()
 
     logger.info("Reading arguments")
