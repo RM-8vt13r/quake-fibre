@@ -29,7 +29,7 @@ class EarthquakeSynthesiser(EarthquakeParameters):
         Required entries in parameters['EARTHQUAKE']: see EarthquakeParameters
         """
         logger.info("Creating EarthquakeSynthesiser")
-        super().__init__(self, parameters)
+        super().__init__(parameters)
         self._init_syngine()
 
     def _init_syngine(self):

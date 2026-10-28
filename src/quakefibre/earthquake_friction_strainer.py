@@ -33,7 +33,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         """
         logger.info("Creating EarthquakeFrictionStrainer")
 
-        super().__init__(self, parameters)
+        super().__init__(parameters)
 
         assert 'EARTHQUAKE'             in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'bond_stiffness'         in parameters['EARTHQUAKE'], "'bond_stiffness' is missing from parameters section 'EARTHQUAKE'."
