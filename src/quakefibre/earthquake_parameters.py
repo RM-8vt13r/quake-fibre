@@ -4,7 +4,7 @@ A base class for all Earthquake-related classes, containing information on the o
 from configparser import ConfigParser
 
 class EarthquakeParameters():
-    def __init__(self, config: ConfigParser):
+    def __init__(self, parameters: ConfigParser):
         """
         Initialise the EarthquakeParameters.
 

@@ -36,7 +36,7 @@ class Earthquake(PerturbationEvent, EarthquakeParameters):
         """
         logger.info("Initialising Earthquake")
 
-        EarthquakeParameters.__init__(parameters)
+        EarthquakeParameters.__init__(self, parameters)
 
         self._synthesiser = EarthquakeSynthesiser(parameters)
         logger.info("Succesfully initialised EarthquakeSynthesiser")
