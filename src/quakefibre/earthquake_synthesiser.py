@@ -9,7 +9,6 @@ import numpy as np
 import netCDF4 as nc
 import obspy as op
 import obspy.clients.syngine
-import obspy.clients.fdsn
 from obspy.clients.base import ClientHTTPException
 
 from .signal import Signal

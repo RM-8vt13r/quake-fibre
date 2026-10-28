@@ -3,6 +3,9 @@ A base class for all Earthquake-related classes, containing information on the o
 """
 from configparser import ConfigParser
 
+import obspy as op
+import obspy.clients.fdsn
+
 class EarthquakeParameters():
     def __init__(self, parameters: ConfigParser):
         """
