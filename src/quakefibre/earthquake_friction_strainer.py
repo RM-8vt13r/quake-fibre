@@ -171,7 +171,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         projected_seismogram = None
         projected_seismogram_next = projected_seismograms.samples_time[:, 0, 0]
         
-        for seismogram_sample_index in range(fibre_state_winkler.sample_count):
+        for seismogram_sample_index in tqdm(range(fibre_state_winkler.sample_count), desc = "Simulating axial pull from cable-floor interactions"):
             for seismogram_subsample_index in range(winkler_oversampling): # sample_count - 1 because one sample was prepended earlier for interpolation purposes.
                 # update the seismogram for the current subsample
                 projected_seismogram = projected_seismogram_next
