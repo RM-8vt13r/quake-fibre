@@ -14,7 +14,7 @@ from .signal import Signal
 from .path import Path
 from .utilities import mod2domain, exponential_backoff
 from .constants import Dimension
-from .dataset import create_groups
+from .dataset import create_groups, get_dataset
 from .earthquake_parameters import EarthquakeParameters
 
 logger = logging.getLogger()
@@ -308,24 +308,16 @@ class EarthquakePressureStrainer(EarthquakeParameters):
         - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
         - compression, compression_level: see Signal.save()
         """
-        def get_dataset_local_seismograms(mode: str = 'r'):
-            if dataset_local_seismograms_path:
-                return exponential_backoff(nc.Dataset, (dataset_local_seismograms_path, mode), timeout_initial, timeout_maximum, (OSError,), "EarthquakePressureStrainer: Couldn't open local seismograms dataset in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
-            return dataset_local_seismograms
-
         def get_dataset_strains(mode: str = 'r'):
             if dataset_strains_path:
                 return exponential_backoff(nc.Dataset, (dataset_strains_path, mode), timeout_initial, timeout_maximum, (OSError,), "EarthquakePressureStrainer: Couldn't open strains dataset in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
             return dataset_strains
 
         # Check local seismograms dataset and read some properties
-        dataset_local_seismograms_path = None
-        if isinstance(dataset_local_seismograms, str):
-            dataset_local_seismograms_path = dataset_local_seismograms
-
-        dataset_local_seismograms = get_dataset_local_seismograms('r')
-        assert dataset_local_seismograms.variables['samples_real'].shape[-3] == path.vertex_count, f"local_seismograms must have one sample per path vertex {path.vertex_count}, but had {dataset_local_seismograms.variables['samples_real'].shape[-3]}"
-        dataset_local_seismograms.close()
+        dataset_path, dataset = get_dataset(dataset_local_seismograms, 'r', timeout_initial, timeout_maximum)
+        assert dataset.variables['samples_real'].shape[-3] == path.vertex_count, f"local_seismograms must have one sample per path vertex {path.vertex_count}, but had {dataset.variables['samples_real'].shape[-3]}"
+        if dataset_path:
+            dataset.close()
 
         if spatial_batch_size is None: spatial_batch_size = path.edge_count
         assert isinstance(spatial_batch_size, (int, np.integer)), f"spatial_batch_size must be int, but was {type(spatial_batch_size)}"
@@ -338,36 +330,35 @@ class EarthquakePressureStrainer(EarthquakeParameters):
         if isinstance(dataset_strains, str):
             dataset_strains_path = dataset_strains
         
-        dataset_strains = get_dataset_strains('a')
-        create_groups(dataset_strains, variable_names)
-
-        if dataset_strains_path:
-            dataset_strains.close()
+        dataset_path, dataset = get_dataset(dataset_strains, 'a', timeout_initial, timeout_maximum)
+        create_groups(dataset, variable_names)
+        if dataset_path:
+            dataset.close()
 
         # Calculate and save strains
         for batch_index, batch_edge_start in enumerate(range(0, path.edge_count, spatial_batch_size)):
             batch_edge_stop = min(batch_edge_start + spatial_batch_size, path.edge_count)
 
-            dataset_strains = get_dataset_strains('r')
-            if 'samples_real' in dataset_strains.groups['strains_pressure'].variables and \
-                    dataset_strains.groups['strains_pressure'].variables['samples_real'].shape[0] >= batch_edge_stop:
+            dataset_path, dataset = get_dataset(dataset_strains, 'r', timeout_initial, timeout_maximum)
+            if 'samples_real' in dataset.groups['strains_pressure'].variables and \
+                    dataset.groups['strains_pressure'].variables['samples_real'].shape[0] >= batch_edge_stop:
                 logger.info(f"Pressure strains batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))} already on disk, skipping this calculation")
                 
-                if dataset_strains_path:
-                    dataset_strains.close()
+                if dataset_path:
+                    dataset.close()
 
                 continue
 
-            if dataset_strains_path:
-                dataset_strains.close()
+            if dataset_path:
+                dataset.close()
 
             # Calculate the strains for this batch
             logger.info(f"Calculating pressure strains at coordinates {batch_edge_start + 1}-{batch_edge_stop} (batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))})")
 
-            dataset_local_seismograms = get_dataset_local_seismograms('r')
-            local_seismograms_batch = Signal.load(dataset_local_seismograms, {Dimension.DIMENSION.name + str(1): batch_edge_start}, {Dimension.DIMENSION.name + str(1): batch_edge_stop + 1})
-            if dataset_local_seismograms_path:
-                dataset_local_seismograms.close()
+            dataset_path, dataset = get_dataset(dataset_local_seismograms, 'r', timeout_initial, timeout_maximum)
+            local_seismograms_batch = Signal.load(dataset, {Dimension.DIMENSION.name + str(1): batch_edge_start}, {Dimension.DIMENSION.name + str(1): batch_edge_stop + 1})
+            if dataset_path:
+                dataset.close()
 
             variables_batch = self.strains_from_local_seismograms(
                     path[batch_edge_start:batch_edge_stop],
@@ -382,18 +373,18 @@ class EarthquakePressureStrainer(EarthquakeParameters):
             # Save results
             logger.info(f"Saving pressure strains at coordinates {batch_edge_start + 1}-{batch_edge_stop} (batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))}) to disk")
 
-            dataset_strains = get_dataset_strains('a')
+            dataset_path, dataset = get_dataset(dataset_strains, 'a', timeout_initial, timeout_maximum)
 
             for variable_batch, variable_name in zip(variables_batch, variable_names):
                 variable_batch.save(
-                        dataset_strains.groups[variable_name],
+                        dataset.groups[variable_name],
                         {Dimension.DIMENSION.name + str(1): batch_edge_start},
                         compression = compression,
                         compression_level = compression_level
                     )
 
-            if dataset_strains_path:
-                dataset_strains.close()
+            if dataset_path:
+                dataset.close()
 
     @property
     def water_sound_velocity(self):

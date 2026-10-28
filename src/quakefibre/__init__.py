@@ -32,7 +32,7 @@ try:
 except:
     pass
 from .constellation import Constellation, BPSK, QPSK, PSK8, QAM4, QAM16, QAM64
-from .dataset import create_attributes, create_dimensions, create_groups, create_variables, write_variable, read_variable
+from .dataset import create_attributes, create_dimensions, create_groups, create_variables, write_variable, read_variable, get_dataset
 from .drift import Drift
 from .earthquake import Earthquake
 from .earthquake_synthesiser import EarthquakeSynthesiser

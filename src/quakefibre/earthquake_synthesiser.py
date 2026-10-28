@@ -17,7 +17,7 @@ from .path import Path
 from .thread_pool_executor import ThreadPoolExecutor
 from .utilities import exponential_backoff
 from .constants import Dimension
-from .dataset import create_groups
+from .dataset import create_groups, get_dataset
 from .earthquake_parameters import EarthquakeParameters
 
 logger = logging.getLogger()
@@ -309,7 +309,7 @@ class EarthquakeSynthesiser(EarthquakeParameters):
         Allows spatially batched calls to limit memory usage.
 
         Inputs:
-        - dataset_local_seismograms [nc.Dataset, str]: the Dataset to save results to, or the path to this Dataset (in the latter case, the file will only be locked when needed)
+        - dataset [nc.Dataset, str]: the Dataset to save results to, or the path to this Dataset (in the latter case, the file will only be locked when needed)
         - path, duration, batch_size, worker_count, request_delay, timeout_initial, timeout_maximum: See request_local_seismograms()
         - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
         - compression, compression_level: see Signal.save()
@@ -318,27 +318,18 @@ class EarthquakeSynthesiser(EarthquakeParameters):
         assert isinstance(spatial_batch_size, (int, np.integer)), f"spatial_batch_size must be int, but was {type(spatial_batch_size)}"
         assert spatial_batch_size >= 2, f"spatial_batch_size must be at least 2, but was {spatial_batch_size}"
 
-        def get_dataset(mode: str = 'r'):
-            if dataset_path:
-                return exponential_backoff(nc.Dataset, (dataset_path, mode), timeout_initial, timeout_maximum, (OSError,), "EarthquakeSynthesiser: Couldn't open dataset in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
-            return dataset
-
-        dataset_path = None
-        if isinstance(dataset, str):
-            dataset_path = dataset
-
         for batch_index, batch_vertex_start in enumerate(range(0, path.vertex_count, spatial_batch_size)):
             batch_vertex_stop = min(batch_vertex_start + spatial_batch_size, path.vertex_count)
 
-            dataset = get_dataset('r')
+            dataset_path, dataset_object = get_dataset(dataset_object, 'r', timeout_initial, timeout_maximum)
 
-            if 'samples_real' in dataset.variables and \
-                    dataset.variables['samples_real'].shape[0] >= batch_vertex_stop:
+            if 'samples_real' in dataset_object.variables and \
+                    dataset_object.variables['samples_real'].shape[0] >= batch_vertex_stop:
                 logger.info(f"Local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))} already on disk, skipping this request")
                 continue
 
             if dataset_path:
-                dataset.close()
+                dataset_object.close()
 
             logger.info(f"Requesting local seismograms at coordinates {batch_vertex_start + 1}-{batch_vertex_stop} (batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))})")
             local_seismograms_batch = self.request_local_seismograms(
@@ -353,14 +344,14 @@ class EarthquakeSynthesiser(EarthquakeParameters):
 
             logger.info(f"Saving local seismograms at coordinates {batch_vertex_start + 1}-{batch_vertex_stop} (batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))}) to disk")
             
-            dataset = get_dataset('a')
+            dataset_path, dataset_object = get_dataset(dataset, 'a', timeout_initial, timeout_maximum)
 
             local_seismograms_batch.save(
-                    dataset,
+                    dataset_object,
                     {Dimension.DIMENSION.name + str(1): batch_vertex_start},
                     compression = compression,
                     compression_level = compression_level
                 )
             
             if dataset_path:
-                dataset.close()
+                dataset_object.close()

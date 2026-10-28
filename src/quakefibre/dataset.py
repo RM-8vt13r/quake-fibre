@@ -4,6 +4,8 @@ Wrapper around the netCDF4 Dataset, with extra functions to easily make bulk dim
 import numpy as np
 import netCDF4 as nc
 
+from .utilities import exponential_backoff
+
 def create_dimensions(dataset: nc.Dataset, dimensions: (tuple, list), sizes: (tuple, list) = None) -> nc.Dataset:
     """
     Create dimensions in a netCDF4 Dataset, if the dimensions don't already exist.
@@ -195,3 +197,20 @@ def read_variable(dataset: nc.Dataset, variable: str, step_starts: dict = {}, st
         assert variable.shape[dimension_index] == slice_length, f"Indexing slice of dimension {dimension} exceeded dimension length"
 
     return variable
+
+def get_dataset(dataset: (nc.Dataset, str), mode: str = 'r', timeout_initial: float = None, timeout_maximum: float = None) -> nc.Dataset:
+    """
+    Return an existing dataset or load a dataset from a file path.
+
+    Inputs:
+    - dataset [nc.Dataset, str]: if nc.Dataset, return this value. If str, file path to the dataset to open
+    - mode [str]: mode in which to open the dataset if dataset is a str (file path), e.g., 'r'(ead), 'w'(rite), 'a'(ppend), etc
+
+    Outputs:
+    - [str] the file path if dataset is a str, or None if dataset is a nc.Dataset
+    - [nc.Dataset] the Dataset
+    """
+    if isinstance(dataset, str):
+        return dataset, exponential_backoff(nc.Dataset, (dataset, mode), timeout_initial, timeout_maximum, (OSError,), "Couldn't open dataset at \"" + dataset + "\" in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
+    
+    return None, dataset

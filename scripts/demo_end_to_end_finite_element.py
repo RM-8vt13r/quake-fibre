@@ -10,7 +10,7 @@ import sys
 import time
 import logging
 
-from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension, exponential_backoff
+from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension, get_dataset
 
 import numpy as np
 try:
@@ -259,13 +259,11 @@ def propagate_signal(perturbations, model, configuration):
             earthquake_step_end   = earthquake_step_end_candidates[0, 0]    if len(earthquake_step_end_candidates)   > 0 else earthquake_path.edge_count - 1
             earthquake_step_stop  = earthquake_step_end + 1
             strains = []
-            # for dataset, strain_name in zip((strains_friction, strains_pressure), ('strains_friction', 'strains_pressure')):
-            #     if dataset.groups[strain_name].variables['samples_real'].shape[dataset.groups[strain_name].getncattr('sample_axis')] >= earthquake_step_stop:
-            #         strains.append(Signal.load(dataset.groups[strain_name], {Dimension.DIMENSION.name + str(1): earthquake_step_start}, {Dimension.DIMENSION.name + str(1): earthquake_step_stop}))
             for dataset_path, strain_name in zip((arguments.strains_friction, arguments.strains_pressure), ('strains_friction', 'strains_pressure')):
-                dataset = exponential_backoff(nc.Dataset, (dataset_path, 'r'), arguments.timeout_initial, arguments.timeout_maximum, (OSError,), "Couldn't open strains dataset in read mode; waiting {} seconds before trying again")
+                _, dataset = get_dataset(dataset_path, 'r', arguments.timeout_initial, arguments.timeout_maximum)
                 if dataset.groups[strain_name].variables['samples_real'].shape[dataset.groups[strain_name].getncattr('sample_axis')] >= earthquake_step_stop:
                     strains.append(Signal.load(dataset.groups[strain_name], {Dimension.DIMENSION.name + str(1): earthquake_step_start}, {Dimension.DIMENSION.name + str(1): earthquake_step_stop}))
+                dataset.close()
             assert len(strains) > 0, f"Tried to load strains, but none were available"
             perturbations = Perturbation.from_strains_twists(strains)
 
