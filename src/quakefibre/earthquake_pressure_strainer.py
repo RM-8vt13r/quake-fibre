@@ -38,7 +38,7 @@ class EarthquakePressureStrainer(EarthquakeParameters):
         """
         logger.info("Creating EarthquakePressureStrainer")
 
-        super().__init__(parameters)
+        super().__init__(self, parameters)
 
         assert 'EARTHQUAKE'                  in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'water_sound_velocity'        in parameters['EARTHQUAKE'], "'water_sound_velocity' is missing from parameters section 'EARTHQUAKE'."
