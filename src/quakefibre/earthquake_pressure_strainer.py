@@ -130,7 +130,7 @@ class EarthquakePressureStrainer(EarthquakeParameters):
             grid = bathymetric_map.variables['elevation'][latitude_start:latitude_stop:latitude_step, longitude_start:longitude_stop:longitude_step]
 
             # Bilinear interpolation in two steps
-            water_depths = np.array([np.interp(path.centre_longitudes, grid_longitudes, grid[grid_latitude_index]) for grid_latitude_index in range(len(grid_latitudes))]) # [grid lat, grid lon] -> [grid lat, path lon]
+            water_depths = np.array([np.interp(path.centre_longitudes, grid_longitudes, -grid[grid_latitude_index]) for grid_latitude_index in range(len(grid_latitudes))]) # [grid lat, grid lon] -> [grid lat, path lon]
             water_depths = np.array([np.interp(path.centre_latitudes[edge_index], grid_latitudes, water_depths[:, edge_index]) for edge_index in range(path.edge_count)]) # [grid lat, path lon] -> [path lat, path lon]
 
         return Signal(water_depths[:, None, None], 1)

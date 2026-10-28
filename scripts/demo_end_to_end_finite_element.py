@@ -300,10 +300,6 @@ def propagate_signal(perturbations, model, configuration):
         remaining_time = elapsed_time / (piece_index + 1) * (len(step_starts) - (piece_index + 1))
         logger.info(f"Evaluated {piece_index + 1} of {len(step_starts)} fibre pieces in {round(elapsed_time / 60, 1)} minutes ({round(elapsed_time / 3600, 1)} hours), an estimated {round(remaining_time / 60, 1)} minutes ({round(remaining_time / 3600, 1)} hours) remain")
 
-    # if 'seismograms' in arguments:
-    #     strains_friction.close()
-    #     strains_pressure.close()
-
     if 'GPU' in arguments:
         for propagated_signal in propagated_signals:
             propagated_signal.to_device(Device.CPU)
