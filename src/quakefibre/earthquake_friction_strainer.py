@@ -403,9 +403,9 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         variable_names = ('projected_seismograms', 'fibre_displacements', 'projected_seismograms_final', 'fibre_state_final', 'strains_friction')
         
         dataset_path, dataset = get_dataset(dataset_strains, 'a', timeout_initial, timeout_maximum)
-        create_groups(dataset_strains, variable_names)
+        create_groups(dataset, variable_names)
         if dataset_path:
-            dataset_strains.close()
+            dataset.close()
 
         # Calculate and save strains
         for batch_index, batch_start in enumerate(range(0, sample_count, temporal_batch_size)):

@@ -308,11 +308,6 @@ class EarthquakePressureStrainer(EarthquakeParameters):
         - spatial_batch_size [int]: how many path vertices to process in memory at a time. Larger numbers are faster but use more memory. None to process all vertices at once.
         - compression, compression_level: see Signal.save()
         """
-        def get_dataset_strains(mode: str = 'r'):
-            if dataset_strains_path:
-                return exponential_backoff(nc.Dataset, (dataset_strains_path, mode), timeout_initial, timeout_maximum, (OSError,), "EarthquakePressureStrainer: Couldn't open strains dataset in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
-            return dataset_strains
-
         # Check local seismograms dataset and read some properties
         dataset_path, dataset = get_dataset(dataset_local_seismograms, 'r', timeout_initial, timeout_maximum)
         assert dataset.variables['samples_real'].shape[-3] == path.vertex_count, f"local_seismograms must have one sample per path vertex {path.vertex_count}, but had {dataset.variables['samples_real'].shape[-3]}"
@@ -326,10 +321,6 @@ class EarthquakePressureStrainer(EarthquakeParameters):
         # Prepare strains dataset
         variable_names = ('normal_accelerations', 'water_depths', 'differential_pressures', 'strains_pressure')
 
-        dataset_strains_path = None
-        if isinstance(dataset_strains, str):
-            dataset_strains_path = dataset_strains
-        
         dataset_path, dataset = get_dataset(dataset_strains, 'a', timeout_initial, timeout_maximum)
         create_groups(dataset, variable_names)
         if dataset_path:
