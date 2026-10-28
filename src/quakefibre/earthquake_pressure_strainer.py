@@ -15,10 +15,11 @@ from .path import Path
 from .utilities import mod2domain, exponential_backoff
 from .constants import Dimension
 from .dataset import create_groups
+from .earthquake_parameters import EarthquakeParameters
 
 logger = logging.getLogger()
 
-class EarthquakePressureStrainer:
+class EarthquakePressureStrainer(EarthquakeParameters):
     RAY_ANGLES = None
     RAY_PARAMETERS = None
 
@@ -36,6 +37,8 @@ class EarthquakePressureStrainer:
         - ray_resolution [float]: EarthquakePressureStrainer generates a lookup table upon creation; ray_resolution is the angle step size for this table in degrees
         """
         logger.info("Creating EarthquakePressureStrainer")
+
+        super().__init__(parameters)
 
         assert 'EARTHQUAKE'                  in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'water_sound_velocity'        in parameters['EARTHQUAKE'], "'water_sound_velocity' is missing from parameters section 'EARTHQUAKE'."
@@ -60,13 +63,6 @@ class EarthquakePressureStrainer:
         self._ray_resolution              = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
         self._water_damping               = parameters.getfloat('EARTHQUAKE', 'water_damping') # Correction factor to introduce losses in the water column
 
-        self.datacentre                   = parameters.get('EARTHQUAKE', 'datacentre')
-        self.catalog                      = parameters.get('EARTHQUAKE', 'catalog')
-        self._event                       = parameters.get('EARTHQUAKE', 'event')
-        self._model                       = parameters.get('EARTHQUAKE', 'model')
-
-        self._init_event()
-
         for field in (
                 '_water_sound_velocity',
                 '_water_density'
@@ -75,14 +71,6 @@ class EarthquakePressureStrainer:
         assert isinstance(self.water_depth, str) or self.water_depth > 0, f"water_depth must be >0, but was {self.water_depth}"
         assert self._ray_resolution > 0 and self._ray_resolution <= 180, f"ray_resolution must be between 0 and 180, but was {self._ray_resolution}"
         assert self._water_damping >= 0, f"water_damping must be at least 0, but was {self._water_damping}"
-
-    def _init_event(self):
-        """
-        Retrieve event information from FDSN as part of the Earthquake construction.
-        This function was only tested for the GCMT catalog so far.
-        """
-        client = op.clients.fdsn.client.Client(self.datacentre)
-        self._event = client.get_events(eventid = self.event, catalog = self.catalog)[0]
 
     def _build_ray_parameter_table(self):
         if (EarthquakePressureStrainer.RAY_PARAMETERS is None or EarthquakePressureStrainer.RAY_PARAMETERS[1] - EarthquakePressureStrainer.RAY_PARAMETERS[0] > self._ray_resolution) and self.water_compressible:
@@ -494,25 +482,3 @@ class EarthquakePressureStrainer:
     @water_damping.setter
     def water_damping(self, value):
         raise AttributeError("Cannot change water damping after instantiation; create a new instance instead")
-
-    @property
-    def event(self):
-        """
-        [str] The event identifier of this earthquake.
-        """
-        return self._event
-
-    @event.setter
-    def event(self, value):
-        raise AttributeError("Cannot change earthquake event ID after instantiation; create a new instance instead")
-
-    @property
-    def model(self):
-        """
-        [str] The earth model used by Syngine to synthesise seismograms.
-        """
-        return self._model
-
-    @model.setter
-    def model(self, value):
-        raise AttributeError("Cannot change earth model after instantiation; create a new instance instead")

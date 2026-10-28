@@ -15,10 +15,11 @@ from .path import Path
 from .constants import Dimension
 from .dataset import create_groups
 from .utilities import exponential_backoff
+from .earthquake_parameters import EarthquakeParameters
 
 logger = logging.getLogger()
 
-class EarthquakeFrictionStrainer:
+class EarthquakeFrictionStrainer(EarthquakeParameters):
     def __init__(self, parameters: ConfigParser):
         """
         Initialise the earthquake ground friction to strain transfer
@@ -32,6 +33,8 @@ class EarthquakeFrictionStrainer:
         - cable_densities [float]: Density for each cable layer in kg / m3
         """
         logger.info("Creating EarthquakeFrictionStrainer")
+
+        super().__init__(parameters)
 
         assert 'EARTHQUAKE'             in parameters, "Parameters are missing section 'EARTHQUAKE'"
         assert 'bond_stiffness'         in parameters['EARTHQUAKE'], "'bond_stiffness' is missing from parameters section 'EARTHQUAKE'."

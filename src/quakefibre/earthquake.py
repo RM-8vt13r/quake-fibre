@@ -15,13 +15,14 @@ from .path import Path
 from .dataset import create_attributes, create_dimensions, create_groups, create_variables, write_variable, read_variable
 from .constants import Dimension
 from .perturbation_event import PerturbationEvent
+from .earthquake_parameters import EarthquakeParameters
 from .earthquake_synthesiser import EarthquakeSynthesiser
 from .earthquake_friction_strainer import EarthquakeFrictionStrainer
 from .earthquake_pressure_strainer import EarthquakePressureStrainer
 
 logger = logging.getLogger()
 
-class Earthquake(PerturbationEvent):
+class Earthquake(PerturbationEvent, EarthquakeParameters):
     def __init__(self, parameters: ConfigParser, strain_friction: bool = True, strain_pressure: bool = True):
         """
         Initialise the Earthquake. Check documentation of EarthquakeSynthesiser, EarthquakeFrictionStrainer and EarthquakePressureStrainer for the required parameters fields.
@@ -34,6 +35,8 @@ class Earthquake(PerturbationEvent):
         - strain_pressure [bool]: whether to initialise and use pressure-induced strain
         """
         logger.info("Initialising Earthquake")
+
+        EarthquakeParameters.__init__(self, parameters)
 
         self._synthesiser = EarthquakeSynthesiser(parameters)
         logger.info("Succesfully initialised EarthquakeSynthesiser")
