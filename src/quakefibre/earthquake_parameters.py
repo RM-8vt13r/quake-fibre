@@ -36,7 +36,7 @@ class EarthquakeParameters():
         """
         [str] The event identifier of this earthquake.
         """
-        return self._event
+        return self._event_identifier
 
     @event_identifier.setter
     def event_identifier(self, value):
