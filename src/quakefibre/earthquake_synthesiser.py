@@ -320,7 +320,7 @@ class EarthquakeSynthesiser(EarthquakeParameters):
         for batch_index, batch_vertex_start in enumerate(range(0, path.vertex_count, spatial_batch_size)):
             batch_vertex_stop = min(batch_vertex_start + spatial_batch_size, path.vertex_count)
 
-            dataset_path, dataset_object = get_dataset(dataset_object, 'r', timeout_initial, timeout_maximum)
+            dataset_path, dataset_object = get_dataset(dataset, 'r', timeout_initial, timeout_maximum)
 
             if 'samples_real' in dataset_object.variables and \
                     dataset_object.variables['samples_real'].shape[0] >= batch_vertex_stop:
