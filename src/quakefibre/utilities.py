@@ -85,9 +85,9 @@ def linear2dB(value: (float, np.ndarray), gain: Gain = Gain.AMPLITUDE):
     xp = np if isinstance(value, (np.ndarray, int, np.integer, float, np.floating)) else cp
     return (20 if gain == Gain.AMPLITUDE else 10) * xp.log10(value)
 
-def rad2deg(angle: (float, np.ndarray)):
+def deg2rad(angle: (float, np.ndarray)):
     """
-    Convert from radians to degrees.
+    Convert from degrees to radians.
 
     Inputs:
     - angle [float, np.ndarray]: angle(s) in degrees
@@ -97,9 +97,9 @@ def rad2deg(angle: (float, np.ndarray)):
     """
     return angle * 0.017453293 # 2pi / 360 = 0.017453293
 
-def deg2rad(angle: (float, np.ndarray)):
+def rad2deg(angle: (float, np.ndarray)):
     """
-    Convert from degrees to radians.
+    Convert from radians to degrees.
 
     Inputs:
     - angle [float, np.ndarray]: angle(s) in radians
