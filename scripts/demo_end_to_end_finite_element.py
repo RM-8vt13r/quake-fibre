@@ -298,7 +298,7 @@ def propagate_signal(strains, model, configuration):
 
         # Propagate signal through fibre for all values of alpha
         for alpha_index in range(len(alphas[0])):
-            logger.info(f"Propagating for alpha value {alpha_index + 1} of {len(alphas[0])} ({', '.join([alphas[index][alpha_index] + ' ' + strain_names[index].split('_')[1] for index in range(len(alphas))])})")
+            logger.info(f"Propagating for alpha value {alpha_index + 1} of {len(alphas[0])} ({', '.join([str(alphas[index][alpha_index]) + ' ' + strain_names[index].split('_')[1] for index in range(len(alphas))])})")
             piece_perturbations_alphas = [
                     Perturbation(
                         start_time = piece_perturbations[0].start_time,
