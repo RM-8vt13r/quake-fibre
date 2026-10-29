@@ -203,8 +203,8 @@ class Fibre(ABC):
 
     def propagate(self, signal: Signal, transmission_start_times: (float, np.ndarray) = 0, perturbations: (Perturbation, list) = [], step_start: int = None, step_stop: int = None) -> Signal:
         """
-        Method called by propagate() and Jones() to simulate the fibre response.
-
+        Propagate a dual-polarisation signal envelope through the (possibly perturbed) optical fibre.
+        
         Inputs:
         - signal [Signal]: the signal or transposed Jones matrix to propagate through the channel, shape [R,B,S,P] with number of realisations R or R = 1, batch size B, sample count S and principal polarisations P = 2, OR shape [R, S, P, P] where the last two axes contain Jones transfer matrices.
         - transmission_start_times [float, np.ndarray]: timestamp(s) at which the signal transmission(s) begins in s, relative to the start time of a perturbation. If not a float, shape [T,].
@@ -432,8 +432,6 @@ class Fibre(ABC):
         pass
 
     def _apply_chromatic_dispersion(self, linear_exponent, signal, step_length):
-        # signal.samples_frequency = signal.samples_frequency * signal.xp.exp(1j * 0.5 * self.chromatic_dispersion * signal.frequency_angular ** 2 * step_length * 1e-24)[None, None, :, None]
-        # return signal
         return linear_exponent + 0.5j * self.chromatic_dispersion * signal.frequency_angular[None, None, :, None] ** 2 * step_length * 1e-24 # [R, B, S, P]
 
     @abstractmethod

@@ -206,8 +206,6 @@ class Perturbation(Signal):
                     sample_rate = strain.sample_rate,
                     domain      = strain.domain
                 )
-                if strain is not None or twist is not None
-                else None
                 for strain, twist in zip(strains, twists)
             ]
 

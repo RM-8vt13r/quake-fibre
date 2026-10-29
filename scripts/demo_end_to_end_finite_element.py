@@ -95,21 +95,27 @@ def read_and_process_input_arguments():
 
     assert os.path.isdir(arguments.out), f"Output path \"{arguments.out}\" doesn't exist or is not a directory"
 
-    assert 'alpha_friction' in arguments or 'alpha_pressure' in arguments, f"Either --alpha-friction or --alpha-pressure (or both) must be defined"
+    if 'alpha_friction' in arguments and not np.any(arguments.alpha_friction):
+        logger.info("--alpha-friction contained only zeroes; disabling friction strain simulation")
+        del arguments.alpha_friction
+    if 'alpha_pressure' in arguments and not np.any(arguments.alpha_pressure):
+        logger.info("--alpha-pressure contained only zeroes; disabling pressure strain simulation")
+        del arguments.alpha_pressure
+    assert 'alpha_friction' in arguments or 'alpha_pressure' in arguments, f"Either --alpha-friction or --alpha-pressure (or both) must be defined and nonzero"
     if 'alpha_friction' in arguments and 'alpha_pressure' in arguments:
         assert len(arguments.alpha_friction) == len(arguments.alpha_pressure), f"--alpha-friction and --alpha-pressure must have the same length, but had lengths {len(arguments.alpha_friction)} and {len(arguments.alpha_pressure)}"
-    elif 'alpha_friction' in arguments:
-        arguments.alpha_pressure = np.zeros_like(arguments.alpha_friction).tolist()
-    elif 'alpha_pressure' in arguments:
-        arguments.alpha_friction = np.zeros_like(arguments.alpha_pressure).tolist()
 
-    if 'seismograms' in arguments \
-        or ('strains_friction' in arguments and np.any([a != 0 for a in arguments.alpha_friction])) \
-        or ('strains_pressure' in arguments and np.any([a != 0 for a in arguments.alpha_pressure])):
-        assert 'seismograms' in arguments \
-            and ('strains_friction' in arguments or np.all([a != 0 for a in arguments.alpha_friction])) \
-            and ('strains_pressure' in arguments or np.all([a != 0 for a in arguments.alpha_pressure])), \
-            f"If --seismograms, --strains-pressure, and/or --strains-pressure is defined, all must be defined"
+    if 'alpha_friction' not in arguments and 'strains_friction' in arguments:
+        logger.info("--alpha-friction not defined; ignoring --strains-friction")
+        del arguments.strains_friction
+    if 'alpha_pressure' not in arguments and 'strains_pressure' in arguments:
+        logger.info("--alpha-pressure not defined; ignoring --strains-pressure")
+        del arguments.strains_pressure
+
+    if 'strains_friction' in arguments or 'strains_pressure' in arguments:
+        assert 'seismograms' in arguments, f"If --strains-friction and/or --strains-pressure are defined, --seismograms must be defined"
+    if 'seismograms' in arguments:
+        assert 'strains_friction' in arguments or 'strains_pressure' in arguments, f"If --seismograms is defined, --strains-friction and/or --strains-pressure must be defined"
 
     for flag in 'fibre', 'seismograms', 'strains_friction', 'strains_pressure':
         if flag in arguments:
@@ -158,8 +164,7 @@ def create_simulator(configuration):
             with nc.Dataset(arguments.fibre, 'w') as fibre_dataset:
                 fibre.save(fibre_dataset, compression = arguments.compression, compression_level = arguments.compression_level)
     
-    earthquake = Earthquake(parameters, strain_friction = np.any([a != 0 for a in arguments.alpha_friction]), strain_pressure = np.any([a != 0 for a in arguments.alpha_pressure]))
-    # assert earthquake.friction_strainer and earthquake.pressure_strainer, f"Script only supports cases where both friction and pressure strain are applied"
+    earthquake = Earthquake(parameters, strain_friction = 'alpha_friction' in arguments, strain_pressure = 'alpha_pressure' in arguments)
     earthquake_path = fibre.path.interpolated(parameters.getfloat('EARTHQUAKE', 'step_length'))
     
     # Transmit a continuous-wave signal
@@ -227,7 +232,7 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
                 compression               = arguments.compression,
                 compression_level         = arguments.compression_level
             )
-        return strains_friction, strains_pressure
+        return [strains for strains in (strains_friction, strains_pressure) if strains is not None]
 
     return earthquake.strains_from_local_seismograms(
             path = path,
@@ -237,11 +242,9 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
 def propagate_signal(strains, model, configuration):
     fibre, _, earthquake_path, transmitted_signal = model
     arguments, parameters, logger = configuration
-    # alphas       = [alpha for alpha, strain in zip((arguments.alpha_friction, arguments.alpha_pressure), strains) if strain is not None]
-    # strain_names = [strain_name for strain_name, strain in zip(('strains_friction', 'strains_pressure'), strains) if strain is not None]
-    # strains      = [strain for strain in strains if strain is not None]
-    strains_friction, strains_pressure = strains
-
+    alphas       = [getattr(arguments, f'alpha_{name}') for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
+    strain_names = [f'strains_{name}' for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
+    
     logger.info(f"Starting signal propagation")
 
     # At what times to start transmitting the signal, to 'catch' the earthquake at different moments
@@ -296,22 +299,25 @@ def propagate_signal(strains, model, configuration):
         # Propagate signal through fibre for all values of alpha
         for alpha_index, _ in range(len(alphas[0])):
             logger.info(f"Propagating for alpha value {alpha_index + 1} of {len(alphas[0])} ({', '.join([alphas[index][alpha_index] + ' ' + strain_names[index].split('_')[1] for index in range(len(alphas))])})")
-            piece_perturbation_alphas = Perturbation(
-                    start_time = piece_perturbations[0].start_time,
-                    strains = np.sum([alphas[index][alpha_index] * piece_perturbations[index].strains for index in range(len(alphas))], axis = 0),
-                    twists = None,
-                    sample_rate = piece_perturbations[0].sample_rate,
-                    domain = piece_perturbations[0].domain
-                )
+            piece_perturbations_alphas = [
+                    Perturbation(
+                        start_time = piece_perturbations[0].start_time,
+                        strains = alphas[index][alpha_index] * piece_perturbations[index].strains,
+                        twists = None,
+                        sample_rate = piece_perturbations[0].sample_rate,
+                        domain = piece_perturbations[0].domain
+                    )
+                    for index in range(len(alphas))
+                ]
 
             propagated_signals[alpha_index] = fibre(
                     signal = propagated_signals[alpha_index],
                     transmission_start_times = transmission_start_times,
-                    perturbations = piece_perturbation_alphas,
+                    perturbations = piece_perturbations_alphas,
                     step_start = step_start,
                     step_stop = step_stop
                 )
-            del piece_perturbation_alphas
+            del piece_perturbations_alphas
         del piece_perturbations
 
         elapsed_time = time.time() - start_time
