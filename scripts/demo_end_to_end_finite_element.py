@@ -28,21 +28,21 @@ def read_and_process_input_arguments():
     )
     group_configuration = parser.add_argument_group("Configuration")
     group_configuration.add_argument("--configs", help = "Paths from the current working directory to all configuration files to load, detailing information on the fibre, earthquake, and signal to transmit. The configuration file(s together) must contain sections FIBRE, EARTHQUAKE, TRANSCEIVER and SIGNAL.", type = str, nargs = '+', required = True)
-    group_configuration.add_argument("--alpha-friction", help = "Extra parameter with which to scale the fibre strain from cable-floor friction. Must have equally many values as alpha-pressure.", type = float, nargs = '+', default = [1,], required = False)
-    group_configuration.add_argument("--alpha-pressure", help = "Extra parameter with which to scale the fibre strain from hydrostatic pressure. Must have equally many values as alpha-friction.", type = float, nargs = '+', default = [1,], required = False)
+    group_configuration.add_argument("--alpha-friction", help = "Extra parameter with which to scale the fibre strain from cable-floor friction. Must have equally many values as alpha-pressure.", type = float, nargs = '+', required = False)
+    group_configuration.add_argument("--alpha-pressure", help = "Extra parameter with which to scale the fibre strain from hydrostatic pressure. Must have equally many values as alpha-friction.", type = float, nargs = '+', required = False)
     
     group_results = parser.add_argument_group("Saving results")
     group_results.add_argument("--out", help = "Directory path from the current working directory where to save all results.", type = str, required = True)
     group_results.add_argument("--make-out", help = "If --out doesn't exist, and the --make-out flag is passed, create a new directory at --out.", action = argparse.BooleanOptionalAction, default = False, required = False)
     
     group_seismograms = parser.add_argument_group("Saving and loading raw and processed synthetic seismograms")
-    group_seismograms.add_argument("--seismograms", help = "File path from the current working directory where to save/load earthquake seismograms obtained from Syngine (ending with .nc extension). If not defined, don't save or load earthquake seismograms from disk. If defined, --strains-friction and --strains-pressure must be defined as well.", type = str, required = False)
+    group_seismograms.add_argument("--seismograms", help = "File path from the current working directory where to save/load earthquake seismograms obtained from Syngine (ending with .nc extension). If not defined, don't save or load earthquake seismograms from disk. If defined, --strains-friction and --strains-pressure must be defined if their respective alpha is nonzero.", type = str, required = False)
     group_seismograms.add_argument("--make-seismograms", help = "If the directory to --seismograms doesn't exist, and the --make-seismograms flag is passed, create a new directory to --seismograms if necessary.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
     group_seismograms.add_argument("--overwrite-seismograms", help = "If --seismograms exists, delete it and rebuild it from scratch.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
-    group_seismograms.add_argument("--strains-friction", help = "File path from the current working directory where to save/load friction-induced fibre strains (ending with .nc extension). If not defined, don't save or load earthquake seismograms from disk. If defined, --strains-pressure and --seismograms must be defined as well.", type = str, required = False)
+    group_seismograms.add_argument("--strains-friction", help = "File path from the current working directory where to save/load friction-induced fibre strains (ending with .nc extension). If not defined, don't save or load earthquake seismograms from disk. If defined and --alpha-friction is nonzero, --seismograms must be defined as well.", type = str, required = False)
     group_seismograms.add_argument("--make-strains-friction", help = "If the directory to --strains-friction doesn't exist, and the --make-strains-friction flag is passed, create a new directory to --strains-friction if necessary.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
     group_seismograms.add_argument("--overwrite-strains-friction", help = "If --strains-friction exists, delete it and rebuild it from scratch.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
-    group_seismograms.add_argument("--strains-pressure", help = "File path from the current working directory where to save/load pressure-induced fibre strains (ending with .nc extension). If not defined, don't save or load earthquake seismograms from disk. If defined, --strains-friction and --seismograms must be defined as well.", type = str, required = False)
+    group_seismograms.add_argument("--strains-pressure", help = "File path from the current working directory where to save/load pressure-induced fibre strains (ending with .nc extension). If not defined, don't save or load earthquake seismograms from disk. If defined and --alpha-pressure is nonzero, --seismograms must be defined as well.", type = str, required = False)
     group_seismograms.add_argument("--make-strains-pressure", help = "If the directory to --strains-pressure doesn't exist, and the --make-strains-pressure flag is passed, create a new directory to --strains-pressure if necessary.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
     group_seismograms.add_argument("--overwrite-strains-pressure", help = "If --strains-pressure exists, delete it and rebuild it from scratch.", type = bool, action = argparse.BooleanOptionalAction, default = False, required = False)
     group_seismograms.add_argument("--timeout-initial", help = "First timeout to use, in seconds, during exponential backoff when seismogram request fails", type = float, default = 1., required = False)
@@ -95,8 +95,21 @@ def read_and_process_input_arguments():
 
     assert os.path.isdir(arguments.out), f"Output path \"{arguments.out}\" doesn't exist or is not a directory"
 
-    if 'seismograms' in arguments or 'strains_friction' in arguments or 'strains_pressure' in arguments:
-        assert 'seismograms' in arguments and 'strains_friction' in arguments and 'strains_pressure' in arguments, f"If --seismograms, --strains-friction and/or --strains-pressure is/are defined, all three must be defined"
+    assert 'alpha_friction' in arguments or 'alpha_pressure' in arguments, f"Either --alpha-friction or --alpha-pressure (or both) must be defined"
+    if 'alpha_friction' in arguments and 'alpha_pressure' in arguments:
+        assert len(arguments.alpha_friction) == len(arguments.alpha_pressure), f"--alpha-friction and --alpha-pressure must have the same length, but had lengths {len(arguments.alpha_friction)} and {len(arguments.alpha_pressure)}"
+    elif 'alpha_friction' in arguments:
+        arguments.alpha_pressure = np.zeros_like(arguments.alpha_friction).tolist()
+    elif 'alpha_pressure' in arguments:
+        arguments.alpha_friction = np.zeros_like(arguments.alpha_pressure).tolist()
+
+    if 'seismograms' in arguments \
+        or ('strains_friction' in arguments and np.any([a != 0 for a in arguments.alpha_friction])) \
+        or ('strains_pressure' in arguments and np.any([a != 0 for a in arguments.alpha_pressure])):
+        assert 'seismograms' in arguments \
+            and ('strains_friction' in arguments or np.all([a != 0 for a in arguments.alpha_friction])) \
+            and ('strains_pressure' in arguments or np.all([a != 0 for a in arguments.alpha_pressure])), \
+            f"If --seismograms, --strains-pressure, and/or --strains-pressure is defined, all must be defined"
 
     for flag in 'fibre', 'seismograms', 'strains_friction', 'strains_pressure':
         if flag in arguments:
@@ -145,8 +158,8 @@ def create_simulator(configuration):
             with nc.Dataset(arguments.fibre, 'w') as fibre_dataset:
                 fibre.save(fibre_dataset, compression = arguments.compression, compression_level = arguments.compression_level)
     
-    earthquake = Earthquake(parameters)
-    assert earthquake.friction_strainer and earthquake.pressure_strainer, f"Script only supports cases where both friction and pressure strain are applied"
+    earthquake = Earthquake(parameters, strain_friction = np.any([a != 0 for a in arguments.alpha_friction]), strain_pressure = np.any([a != 0 for a in arguments.alpha_pressure]))
+    # assert earthquake.friction_strainer and earthquake.pressure_strainer, f"Script only supports cases where both friction and pressure strain are applied"
     earthquake_path = fibre.path.interpolated(parameters.getfloat('EARTHQUAKE', 'step_length'))
     
     # Transmit a continuous-wave signal
@@ -182,7 +195,7 @@ def obtain_local_seismograms(model, configuration):
                 compression        = arguments.compression,
                 compression_level  = arguments.compression_level
             )
-        return None
+        return arguments.seismograms
 
     return earthquake.request_local_seismograms(
             path            = earthquake_path,
@@ -199,11 +212,13 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
     _, earthquake, earthquake_path, _ = model
 
     logger.info("Calculating strains")
-    if 'strains_friction' in arguments:
+    if 'strains_friction' in arguments or 'strains_pressure' in arguments:
+        strains_friction = arguments.strains_friction if 'strains_friction' in arguments else None
+        strains_pressure = arguments.strains_pressure if 'strains_pressure' in arguments else None
         earthquake.save_strains_from_local_seismograms(
-                dataset_local_seismograms = arguments.seismograms,
-                dataset_strains_friction  = arguments.strains_friction,
-                dataset_strains_pressure  = arguments.strains_pressure,
+                dataset_local_seismograms = local_seismograms,
+                dataset_strains_friction  = strains_friction,
+                dataset_strains_pressure  = strains_pressure,
                 path                      = earthquake_path,
                 timeout_initial           = arguments.timeout_initial,
                 timeout_maximum           = arguments.timeout_maximum,
@@ -212,17 +227,20 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
                 compression               = arguments.compression,
                 compression_level         = arguments.compression_level
             )
-        return None, None
+        return strains_friction, strains_pressure
 
     return earthquake.strains_from_local_seismograms(
             path = path,
             local_seismograms = local_seismograms
         )
 
-def propagate_signal(perturbations, model, configuration):
+def propagate_signal(strains, model, configuration):
     fibre, _, earthquake_path, transmitted_signal = model
     arguments, parameters, logger = configuration
-    strains_friction, strains_pressure = perturbations
+    # alphas       = [alpha for alpha, strain in zip((arguments.alpha_friction, arguments.alpha_pressure), strains) if strain is not None]
+    # strain_names = [strain_name for strain_name, strain in zip(('strains_friction', 'strains_pressure'), strains) if strain is not None]
+    # strains      = [strain for strain in strains if strain is not None]
+    strains_friction, strains_pressure = strains
 
     logger.info(f"Starting signal propagation")
 
@@ -240,7 +258,7 @@ def propagate_signal(perturbations, model, configuration):
 
     # If strains are not saved on disk, transform them to a perturbation along the whole fibre already
     if 'seismograms' not in arguments:
-        perturbations = Perturbation.from_strains_twists([strains_friction, strains_pressure])
+        perturbations = Perturbation.from_strains_twists(strains)
 
     earthquake_step_start = 0
     earthquake_step_stop  = earthquake_path.edge_count
@@ -258,14 +276,14 @@ def propagate_signal(perturbations, model, configuration):
             earthquake_step_end_candidates   = np.argwhere(earthquake_path.centre_positions >= fibre.step_path.centre_positions[step_stop - 1])
             earthquake_step_end   = earthquake_step_end_candidates[0, 0]    if len(earthquake_step_end_candidates)   > 0 else earthquake_path.edge_count - 1
             earthquake_step_stop  = earthquake_step_end + 1
-            strains = []
-            for dataset_path, strain_name in zip((arguments.strains_friction, arguments.strains_pressure), ('strains_friction', 'strains_pressure')):
+            loaded_strains = []
+            for dataset_path, strain_name in zip(strains, strain_names):
                 _, dataset = get_dataset(dataset_path, 'r', arguments.timeout_initial, arguments.timeout_maximum)
                 if dataset.groups[strain_name].variables['samples_real'].shape[dataset.groups[strain_name].getncattr('sample_axis')] >= earthquake_step_stop:
-                    strains.append(Signal.load(dataset.groups[strain_name], {Dimension.DIMENSION.name + str(1): earthquake_step_start}, {Dimension.DIMENSION.name + str(1): earthquake_step_stop}))
+                    loaded_strains.append(Signal.load(dataset.groups[strain_name], {Dimension.DIMENSION.name + str(1): earthquake_step_start}, {Dimension.DIMENSION.name + str(1): earthquake_step_stop}))
                 dataset.close()
-            assert len(strains) > 0, f"Tried to load strains, but none were available"
-            perturbations = Perturbation.from_strains_twists(strains)
+
+            perturbations = Perturbation.from_strains_twists(loaded_strains)
 
         logger.info("Interpolating perturbations")
         piece_perturbations = []
@@ -276,11 +294,11 @@ def propagate_signal(perturbations, model, configuration):
                 ))
 
         # Propagate signal through fibre for all values of alpha
-        for alpha_index, alphas in enumerate(zip(arguments.alpha_friction, arguments.alpha_pressure)):
-            logger.info(f"Propagating for alpha value {alpha_index + 1} of {len(arguments.alpha_friction)} ({alphas[0]} friction, {alphas[1]} pressure)")
+        for alpha_index, _ in range(len(alphas[0])):
+            logger.info(f"Propagating for alpha value {alpha_index + 1} of {len(alphas[0])} ({', '.join([alphas[index][alpha_index] + ' ' + strain_names[index].split('_')[1] for index in range(len(alphas))])})")
             piece_perturbation_alphas = Perturbation(
                     start_time = piece_perturbations[0].start_time,
-                    strains = alphas[0] * piece_perturbations[0].strains + alphas[1] * piece_perturbations[1].strains,
+                    strains = np.sum([alphas[index][alpha_index] * piece_perturbations[index].strains for index in range(len(alphas))], axis = 0),
                     twists = None,
                     sample_rate = piece_perturbations[0].sample_rate,
                     domain = piece_perturbations[0].domain
@@ -318,12 +336,12 @@ if __name__ == '__main__':
     configuration      = read_and_process_input_arguments()
     model              = create_simulator(configuration)
     local_seismograms  = obtain_local_seismograms(model, configuration)
-    perturbations      = obtain_fibre_strains(local_seismograms, model, configuration)
+    strains            = obtain_fibre_strains(local_seismograms, model, configuration)
 
     del local_seismograms
     model[1] = None
-    propagated_signals = propagate_signal(perturbations, model, configuration)
+    propagated_signals = propagate_signal(strains, model, configuration)
 
     del model
-    del perturbations
+    del strains
     save_results(propagated_signals, configuration)

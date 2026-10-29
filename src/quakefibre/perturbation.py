@@ -199,12 +199,17 @@ class Perturbation(Signal):
         if strains is None: strains = [None] * len(twists)
         if twists is None:  twists = [None] * len(strains)
 
-        perturbations = [Perturbation(
-                strains     = strain.samples_time[:, :, 0] if strain is not None else None,
-                twists      = twist.samples_time[:, :, 0] if twist is not None else None,
-                sample_rate = strain.sample_rate,
-                domain      = strain.domain
-            ) for strain, twist in zip(strains, twists)]
+        perturbations = [
+                Perturbation(
+                    strains     = strain.samples_time[:, :, 0] if strain is not None else None,
+                    twists      = twist.samples_time[:, :, 0] if twist is not None else None,
+                    sample_rate = strain.sample_rate,
+                    domain      = strain.domain
+                )
+                if strain is not None or twist is not None
+                else None
+                for strain, twist in zip(strains, twists)
+            ]
 
         logger.debug("Returning perturbations")
         return perturbations

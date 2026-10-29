@@ -81,7 +81,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         vertex_directions[1:, 0] += cos_lat[:-1] * sin_long_diff # Add longitudinal component of edge from V - 1 to V in V's basis
         vertex_directions[1:, 1] += -(sin_lat[:-1] * cos_lat[1:] - cos_lat[:-1] * sin_lat[1:] * cos_long_diff) # Add latitudinal component of edge from V - 1 to V in V's basis
         vertex_directions[:-1, 0] += cos_lat[1:] * sin_long_diff # Add longitudinal component of edge from V to V + 1 in V's basis
-        vertex_directions[:-1, 1] += (sin_lat[1:] * cos_lat[:-1] - cos_lat[:-1] * sin_lat[1:] * cos_long_diff) # Add latitudinal component of edge from V to V + 1 in V's basis
+        vertex_directions[:-1, 1] += (sin_lat[1:] * cos_lat[:-1] - cos_lat[1:] * sin_lat[:-1] * cos_long_diff) # Add latitudinal component of edge from V to V + 1 in V's basis
 
         # Normalise direction vectors
         vertex_directions /= np.linalg.norm(vertex_directions, axis = -1)[:, None]
