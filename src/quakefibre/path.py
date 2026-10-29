@@ -249,7 +249,7 @@ class Path:
     @property
     def longitudes(self):
         """
-        [np.ndarray] Path vertex longitudes in chronological order, shape [C,]
+        [np.ndarray] Path vertex longitudes in degrees in chronological order, shape [C,]
         """
         # if self._longitudes is None:
         #     raise AttributeError("Path was initialised without coordinates")
@@ -262,7 +262,7 @@ class Path:
     @property
     def latitudes(self):
         """
-        [np.ndarray] Path vertex latitudes in chronological order, shape [C,]
+        [np.ndarray] Path vertex latitudes in degrees in chronological order, shape [C,]
         """
         # if self._latitudes is None:
         #     raise AttributeError("Path was initialised without coordinates")

@@ -15,6 +15,7 @@ from .path import Path
 from .constants import Dimension
 from .dataset import create_groups, get_dataset
 from .earthquake_parameters import EarthquakeParameters
+from .utilities import deg2rad
 
 logger = logging.getLogger()
 
@@ -69,12 +70,12 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         - [Signal] signal containing ground displacement in m projected onto the path, shape [C, T, 1].
         """
         # Precompute trigonometric functions
-        sin_long = np.sin(path.longitudes)
-        sin_lat  = np.sin(path.latitudes)
-        sin_long_diff = np.sin(np.diff(path.longitudes))
-        cos_long = np.cos(path.longitudes)
-        cos_lat  = np.cos(path.latitudes)
-        cos_long_diff = np.cos(np.diff(path.longitudes))
+        sin_long = np.sin(deg2rad(path.longitudes))
+        sin_lat  = np.sin(deg2rad(path.latitudes))
+        sin_long_diff = np.sin(np.diff(deg2rad(path.longitudes)))
+        cos_long = np.cos(deg2rad(path.longitudes))
+        cos_lat  = np.cos(deg2rad(path.latitudes))
+        cos_long_diff = np.cos(np.diff(deg2rad(path.longitudes)))
 
         # At each vertex V, express the cable direction in the local longitude, latitude basis, averaging the directions to its neighbours
         vertex_directions = np.zeros(shape = (path.vertex_count, 2)) # [C (vertices), 2 (long/lat)]

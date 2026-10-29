@@ -49,4 +49,4 @@ from .pulse import Pulse, Sinc, SINC, RootRaisedCosine, RRCOS, Square, SQUARE
 from .scramblers import Scramblers
 from .signal import Signal
 from .transceiver import Transceiver
-from .utilities import rotation_matrix, phase_matrix, dB2linear, linear2dB, exponential_backoff
+from .utilities import rotation_matrix, phase_matrix, dB2linear, linear2dB, deg2rad, rad2deg, exponential_backoff
