@@ -332,10 +332,13 @@ def propagate_signal(strains, model, configuration):
 
 def save_results(propagated_signals, configuration):
     arguments, _, logger = configuration
+    alphas       = [getattr(arguments, f'alpha_{name}') for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
+    strain_names = [name for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
 
     logger.info(f"Saving results")
-    for propagated_signal, alpha_friction, alpha_pressure in zip(propagated_signals, arguments.alpha_friction, arguments.alpha_pressure):
-        with nc.Dataset(os.path.join(arguments.out, f'propagated_signal_alpha-friction={alpha_friction}_alpha-pressure={alpha_pressure}.nc'), 'w') as propagated_signal_dataset:
+    for alpha_index in range(len(alphas[0])):
+        propagated_signal = propagated_signals[alpha_index]
+        with nc.Dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(alpha[alpha_index]) for strain_name, alpha in zip(strain_names, alphas)]) + '.nc'), 'w') as propagated_signal_dataset:
             propagated_signal.save(propagated_signal_dataset, compression = arguments.compression, compression_level = arguments.compression_level)
 
 if __name__ == '__main__':
