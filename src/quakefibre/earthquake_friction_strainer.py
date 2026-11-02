@@ -358,11 +358,17 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
             else:
                 del return_value
 
-        return_list.append(fibre_strains)
+        return_list.append(
+            Perturbation(
+                path = path,
+                strains = fibre_strains.samples,
+                sample_rate = fibre_strains.sample_rate,
+                domain = fibre_strains.domain
+            ))
 
         return return_list
 
-    def save_strains_from_local_seismograms(self,
+    def save_perturbations_from_local_seismograms(self,
                 dataset_local_seismograms: (nc.Dataset, str),
                 dataset_strains: (nc.Dataset, str),
                 path: Path,
@@ -390,7 +396,6 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         """
         # Check local seismograms dataset and read some properties
         dataset_path, dataset = get_dataset(dataset_local_seismograms, 'r', timeout_initial, timeout_maximum)
-        
         assert dataset.variables['samples_real'].shape[-3] == path.vertex_count, f"local_seismograms must have one sample per path vertex {path.vertex_count}, but had {dataset.variables['samples_real'].shape[-3]}"
         if temporal_batch_size is None: temporal_batch_size = dataset.variables['samples_real'].shape[dataset.getncattr('sample_axis')]
         assert isinstance(temporal_batch_size, (int, np.integer)), f"temporal_batch_size must be int, but was {type(temporal_batch_size)}"
