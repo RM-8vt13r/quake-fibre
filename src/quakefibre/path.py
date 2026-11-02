@@ -191,7 +191,7 @@ class Path:
             return Path(
                     self.longitudes[vertex_index],
                     self.latitudes[vertex_index],
-                    start_position = self.positions[vertex_index[0]]
+                    start_position = self.positions[vertex_index.start]
                 )
 
         else:
