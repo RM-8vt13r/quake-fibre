@@ -355,6 +355,7 @@ class Fibre(ABC):
             dataset_signal: (nc.Dataset, str),
             transmission_start_times: (float, np.ndarray) = 0,
             dataset_perturbations: (nc.Dataset, str, list) = [],
+            dataset_groups: (str, list, tuple) = [],
             strain_multipliers: (float, list) = 1.,
             step_start: int = None,
             step_stop: int = None,
@@ -372,7 +373,7 @@ class Fibre(ABC):
         Inputs:
         - dataset_signal [nc.Dataset, str]: Dataset with the signal to propagate through the channel, shape [R,B,S,P] with number of realisations R or R = 1, batch size B, sample count S and principal polarisations P = 2. Propagation results will overwrite this Dataset's contents.
         - transmission_start_times [float, np.ndarray]: timestamp(s) at which the signal transmission(s) begins in s, relative to the start time of a perturbation. If not a float, shape [T,].
-        - dataset_perturbations [nc.Dataset, str, list]: Model these perturbations during signal transmission, in order of appearance. Shape [P,], where P is the number of Perturbations. All birefringence scaling is applied before addition. nc.Datasets are used directly, strs are paths to .nc files.
+        - dataset_perturbations [nc.Dataset, str, list]: Model these perturbations during signal transmission, in order of appearance. Shape [P,], where P is the number of Perturbations. All birefringence scaling is applied before addition. nc.Datasets are used directly, strs are paths to .nc files. In strs, ':' are treated as a separator to specify groups.
         - strain_multipliers [float, list]: Multiply perturbation strains with these values. If a scalar, all perturbation strains are multiplied by this value. If a list, tuple or array of shape [P,], each perturbation in perturbations is multiplied by the corresponding multiplier.
         - step_start [int]: Index of the first fibre step to model. If None, defaults to 0.
         - step_stop [int]: Index of the first fibre step not to model. If None, defaults to self.step_path.edge_count
@@ -432,7 +433,7 @@ class Fibre(ABC):
             piece_perturbations = []
             for perturbation_index, (dataset_perturbation, strain_multiplier) in enumerate(zip(dataset_perturbations, strain_multipliers)):
                 dataset_path, dataset = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
-                piece_perturbations.append(Perturbation.load(dataset))
+                piece_perturbations.append(Perturbation.load(dataset.groups['perturbations_friction']))
                 if dataset_path:
                     dataset.close()
 

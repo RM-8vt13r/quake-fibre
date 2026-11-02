@@ -438,7 +438,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
             logger.info(f"Calculating friction strains at samples {batch_start + 1}-{batch_stop} (batch {batch_index + 1} of {int(np.ceil(sample_count / temporal_batch_size))})")
 
             dataset_path, dataset = get_dataset(dataset_local_seismograms, 'r', timeout_initial, timeout_maximum)
-            local_seismograms_batch = Signal.load(dataset.groups['perturbations_friction'], {Dimension.SAMPLES.name: batch_start}, {Dimension.SAMPLES.name: batch_stop})
+            local_seismograms_batch = Signal.load(dataset, {Dimension.SAMPLES.name: batch_start}, {Dimension.SAMPLES.name: batch_stop})
             if dataset_path:
                 dataset.close()
 

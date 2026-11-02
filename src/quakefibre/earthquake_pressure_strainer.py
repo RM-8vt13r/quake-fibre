@@ -353,7 +353,7 @@ class EarthquakePressureStrainer(EarthquakeParameters):
             logger.info(f"Calculating pressure strains at coordinates {batch_edge_start + 1}-{batch_edge_stop} (batch {batch_index + 1} of {int(np.ceil(path.edge_count / spatial_batch_size))})")
 
             dataset_path, dataset = get_dataset(dataset_local_seismograms, 'r', timeout_initial, timeout_maximum)
-            local_seismograms_batch = Signal.load(dataset.groups['perturbations_pressure'], {Dimension.DIMENSION.name + str(1): batch_edge_start}, {Dimension.DIMENSION.name + str(1): batch_edge_stop + 1})
+            local_seismograms_batch = Signal.load(dataset, {Dimension.DIMENSION.name + str(1): batch_edge_start}, {Dimension.DIMENSION.name + str(1): batch_edge_stop + 1})
             if dataset_path:
                 dataset.close()
 

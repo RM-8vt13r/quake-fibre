@@ -129,7 +129,7 @@ def read_and_process_input_arguments():
                 os.makedirs(flag_directory)
 
             if os.path.exists(getattr(arguments, flag)) and getattr(arguments, f'overwrite_{flag}'):
-                logger.info(f"Deleting existing {flag.replace('_', '-')} file, as overwrite-{flag.replace('_', '-')} was passed")
+                logger.info(f"Deleting existing {flag.replace('_', '-')} file, as --overwrite-{flag.replace('_', '-')} was passed")
                 os.remove(getattr(arguments, flag))
 
             assert os.path.isdir(flag_directory), f"{flag.capitalize()} directory \"{flag_directory}\" doesn't exist or is not a directory"
@@ -259,7 +259,7 @@ def propagate_signal(strains, model, configuration):
             fibre.propagate_and_save(
                     dataset_path,
                     transmission_start_times,
-                    strains,
+                    [strain + ':' + strain_name.replace('strains', 'perturbations') for strain, strain_name in zip(strains, strain_names)],
                     strain_multipliers,
                     timeout_initial   = arguments.timeout_initial,
                     timeout_maximum   = arguments.timeout_maximum,
