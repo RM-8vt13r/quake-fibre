@@ -403,7 +403,7 @@ class Fibre(ABC):
         signal = None
 
         start_time = time.time()
-        piece_count = int(ceil(self.step_path.edge_count / step_batch_size))
+        piece_count = int(np.ceil(self.step_path.edge_count / step_batch_size))
         for piece_index in range(piece_count):
             # Indices of the fibre steps in this piece
             piece_step_start = piece_index * step_batch_size
