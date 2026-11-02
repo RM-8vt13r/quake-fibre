@@ -28,8 +28,8 @@ def read_and_process_input_arguments():
     )
     group_configuration = parser.add_argument_group("Configuration")
     group_configuration.add_argument("--configs", help = "Paths from the current working directory to all configuration files to load, detailing information on the fibre, earthquake, and signal to transmit. The configuration file(s together) must contain sections FIBRE, EARTHQUAKE, TRANSCEIVER and SIGNAL.", type = str, nargs = '+', required = True)
-    group_configuration.add_argument("--alpha-friction", help = "Extra parameter with which to scale the fibre strain from cable-floor friction. Must have equally many values as pressure-multiplier.", type = float, nargs = '+', required = False)
-    group_configuration.add_argument("--alpha-pressure", help = "Extra parameter with which to scale the fibre strain from hydrostatic pressure. Must have equally many values as friction-multiplier.", type = float, nargs = '+', required = False)
+    group_configuration.add_argument("--friction-multiplier", help = "Extra parameter with which to scale the fibre strain from cable-floor friction. Must have equally many values as pressure-multiplier.", type = float, nargs = '+', required = False)
+    group_configuration.add_argument("--pressure-multiplier", help = "Extra parameter with which to scale the fibre strain from hydrostatic pressure. Must have equally many values as friction-multiplier.", type = float, nargs = '+', required = False)
     
     group_results = parser.add_argument_group("Saving results")
     group_results.add_argument("--out", help = "Directory path from the current working directory where to save all results.", type = str, required = True)
@@ -95,21 +95,21 @@ def read_and_process_input_arguments():
 
     assert os.path.isdir(arguments.out), f"Output path \"{arguments.out}\" doesn't exist or is not a directory"
 
-    if 'alpha_friction' in arguments and not np.any(arguments.alpha_friction):
+    if 'friction_multiplier' in arguments and not np.any(arguments.friction_multiplier):
         logger.info("--friction-multiplier contained only zeroes; disabling friction simulation")
-        del arguments.alpha_friction
-    if 'alpha_pressure' in arguments and not np.any(arguments.alpha_pressure):
+        del arguments.friction_multiplier
+    if 'pressure_multiplier' in arguments and not np.any(arguments.pressure_multiplier):
         logger.info("--pressure-multiplier contained only zeroes; disabling pressure simulation")
-        del arguments.alpha_pressure
-    assert 'alpha_friction' in arguments or 'alpha_pressure' in arguments, f"Either --friction-multiplier or --pressure-multiplier (or both) must be defined and nonzero"
-    if 'alpha_friction' in arguments and 'alpha_pressure' in arguments:
-        assert len(arguments.alpha_friction) == len(arguments.alpha_pressure), f"--friction-multiplier and --pressure-multiplier must have the same length, but had lengths {len(arguments.alpha_friction)} and {len(arguments.alpha_pressure)}"
+        del arguments.pressure_multiplier
+    assert 'friction_multiplier' in arguments or 'pressure_multiplier' in arguments, f"Either --friction-multiplier or --pressure-multiplier (or both) must be defined and nonzero"
+    if 'friction_multiplier' in arguments and 'pressure_multiplier' in arguments:
+        assert len(arguments.friction_multiplier) == len(arguments.pressure_multiplier), f"--friction-multiplier and --pressure-multiplier must have the same length, but had lengths {len(arguments.friction_multiplier)} and {len(arguments.pressure_multiplier)}"
 
-    if 'alpha_friction' not in arguments and 'strains_friction' in arguments:
-        logger.info("--alpha-friction not defined; ignoring --strains-friction")
+    if 'friction_multiplier' not in arguments and 'strains_friction' in arguments:
+        logger.info("--friction-multiplier not defined; ignoring --strains-friction")
         del arguments.strains_friction
-    if 'alpha_pressure' not in arguments and 'strains_pressure' in arguments:
-        logger.info("--alpha-pressure not defined; ignoring --strains-pressure")
+    if 'pressure_multiplier' not in arguments and 'strains_pressure' in arguments:
+        logger.info("--pressure-multiplier not defined; ignoring --strains-pressure")
         del arguments.strains_pressure
 
     if 'strains_friction' in arguments or 'strains_pressure' in arguments:
@@ -164,7 +164,7 @@ def create_simulator(configuration):
             with nc.Dataset(arguments.fibre, 'w') as fibre_dataset:
                 fibre.save(fibre_dataset, compression = arguments.compression, compression_level = arguments.compression_level)
     
-    earthquake = Earthquake(parameters, strain_friction = 'alpha_friction' in arguments, strain_pressure = 'alpha_pressure' in arguments)
+    earthquake = Earthquake(parameters, strain_friction = 'friction_multiplier' in arguments, strain_pressure = 'pressure_multiplier' in arguments)
     earthquake_path = fibre.path.interpolated(parameters.getfloat('EARTHQUAKE', 'step_length'))
     
     # Transmit a continuous-wave signal
@@ -242,15 +242,15 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
 def propagate_signal(strains, model, configuration):
     fibre, _, _, transmitted_signal = model
     arguments, parameters, logger = configuration
-    alphas       = [getattr(arguments, f'alpha_{name}') for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
-    strain_names = [f'strains_{name}' for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
+    multipliers  = [getattr(arguments, f'{name}_multiplier') for name in ('friction', 'pressure') if f'{name}_multiplier' in arguments]
+    strain_names = [f'strains_{name}' for name in ('friction', 'pressure') if f'{name}_multiplier' in arguments]
     
     # At what times to start transmitting the signal, to 'catch' the earthquake at different moments
     transmission_start_times = np.arange(parameters.getfloat('SIGNAL', 'transmission_start'), parameters.getfloat('SIGNAL', 'transmission_stop'), parameters.getfloat('SIGNAL', 'transmission_step')) # Zhan et al. measured 20 samples / second; transmit a short signal every 1 / 20 seconds
             
     if 'strains_friction' in arguments or 'strains_pressure' in arguments:
-        for alpha_index, strain_multipliers in enumerate(zip(*alphas)):
-            logger.info(f"Propagating signal for alpha values {alpha_index + 1} of {len(alphas[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
+        for multiplier_index, strain_multipliers in enumerate(zip(*multipliers)):
+            logger.info(f"Propagating signal for multiplier values {multiplier_index + 1} of {len(multipliers[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
 
             dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
             transmitted_signal.save(dataset)
@@ -270,22 +270,22 @@ def propagate_signal(strains, model, configuration):
 
         return
 
-    for alpha_index, strain_multipliers in enumerate(zip(*alphas)):
-        logger.info(f"Propagating signal for alpha values {alpha_index + 1} of {len(alphas[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
+    for multiplier_index, strain_multipliers in enumerate(zip(*multipliers)):
+        logger.info(f"Propagating signal for multiplier values {multiplier_index + 1} of {len(multipliers[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
 
         propagated_signal = transmitted_signal.copy()
         if 'GPU' in arguments:
             propagated_signal.to_device(Device.CUDA)
 
-        perturbations_alpha = []
+        perturbations_multiplied = []
         for strain_multiplier, perturbation in zip(strain_multipliers, strains):
-            perturbations_alpha.append(perturbation.interpolated(fibre.step_path))
-            perturbations_alpha[-1].strains = perturbations_alpha[-1].strains * strain_multiplier
+            perturbations_multiplied.append(perturbation.interpolated(fibre.step_path))
+            perturbations_multiplied[-1].strains = perturbations_multiplied[-1].strains * strain_multiplier
 
         propagated_signal = fibre.propagate(
                 propagated_signal,
                 transmission_start_times,
-                perturbations_alpha,
+                perturbations_multiplied,
             )
 
         logger.info("Saving propagated signal")
