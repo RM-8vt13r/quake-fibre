@@ -288,7 +288,7 @@ class Earthquake(PerturbationEvent, EarthquakeParameters):
         """
         if self.friction_strainer:
             logger.info("Calculating and saving friction strains")
-            self.friction_strainer.save_strains_from_local_seismograms(
+            self.friction_strainer.save_perturbations_from_local_seismograms(
                     dataset_local_seismograms,
                     dataset_strains_friction,
                     path,
@@ -305,7 +305,7 @@ class Earthquake(PerturbationEvent, EarthquakeParameters):
 
         if self.pressure_strainer:
             logger.info("Calculating and saving pressure strains")
-            self.pressure_strainer.save_strains_from_local_seismograms(
+            self.pressure_strainer.save_perturbations_from_local_seismograms(
                     dataset_local_seismograms,
                     dataset_strains_pressure,
                     path,
