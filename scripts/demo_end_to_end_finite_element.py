@@ -221,16 +221,16 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
         strains_friction = arguments.strains_friction if 'strains_friction' in arguments else None
         strains_pressure = arguments.strains_pressure if 'strains_pressure' in arguments else None
         earthquake.save_perturbations_from_local_seismograms(
-                dataset_local_seismograms = local_seismograms,
-                dataset_strains_friction  = strains_friction,
-                dataset_strains_pressure  = strains_pressure,
-                path                      = earthquake_path,
-                timeout_initial           = arguments.timeout_initial,
-                timeout_maximum           = arguments.timeout_maximum,
-                spatial_batch_size        = parameters.getint('EARTHQUAKE', 'spatial_batch_size', fallback = None),
-                temporal_batch_size       = parameters.getint('EARTHQUAKE', 'temporal_batch_size', fallback = None),
-                compression               = arguments.compression,
-                compression_level         = arguments.compression_level
+                dataset_local_seismograms      = local_seismograms,
+                dataset_perturbations_friction = strains_friction,
+                dataset_perturbations_pressure = strains_pressure,
+                path                           = earthquake_path,
+                timeout_initial                = arguments.timeout_initial,
+                timeout_maximum                = arguments.timeout_maximum,
+                spatial_batch_size             = parameters.getint('EARTHQUAKE', 'spatial_batch_size', fallback = None),
+                temporal_batch_size            = parameters.getint('EARTHQUAKE', 'temporal_batch_size', fallback = None),
+                compression                    = arguments.compression,
+                compression_level              = arguments.compression_level
             )
         return [strains for strains in (strains_friction, strains_pressure) if strains is not None]
 
