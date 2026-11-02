@@ -220,7 +220,7 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
     if 'strains_friction' in arguments or 'strains_pressure' in arguments:
         strains_friction = arguments.strains_friction if 'strains_friction' in arguments else None
         strains_pressure = arguments.strains_pressure if 'strains_pressure' in arguments else None
-        earthquake.save_strains_from_local_seismograms(
+        earthquake.save_perturbations_from_local_seismograms(
                 dataset_local_seismograms = local_seismograms,
                 dataset_strains_friction  = strains_friction,
                 dataset_strains_pressure  = strains_pressure,

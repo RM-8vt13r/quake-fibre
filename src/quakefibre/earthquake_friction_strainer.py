@@ -296,7 +296,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         logger.debug("Returning friction-induced fibre strains")
         return fibre_strains
 
-    def strains_from_local_seismograms(self,
+    def perturbations_from_local_seismograms(self,
                 path: Path,
                 local_seismograms: Signal,
                 projected_seismograms: Signal = None,
@@ -442,7 +442,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
             if dataset_path:
                 dataset.close()
 
-            variables_batch = self.strains_from_local_seismograms(
+            variables_batch = self.perturbations_from_local_seismograms(
                     path,
                     local_seismograms_batch,
                     projected_seismogram_initial = projected_seismogram_initial,
