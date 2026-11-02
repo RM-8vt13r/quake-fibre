@@ -28,8 +28,8 @@ def read_and_process_input_arguments():
     )
     group_configuration = parser.add_argument_group("Configuration")
     group_configuration.add_argument("--configs", help = "Paths from the current working directory to all configuration files to load, detailing information on the fibre, earthquake, and signal to transmit. The configuration file(s together) must contain sections FIBRE, EARTHQUAKE, TRANSCEIVER and SIGNAL.", type = str, nargs = '+', required = True)
-    group_configuration.add_argument("--friction-multiplier", help = "Extra parameter with which to scale the fibre strain from cable-floor friction. Must have equally many values as pressure-multiplier.", type = float, nargs = '+', required = False)
-    group_configuration.add_argument("--pressure-multiplier", help = "Extra parameter with which to scale the fibre strain from hydrostatic pressure. Must have equally many values as friction-multiplier.", type = float, nargs = '+', required = False)
+    group_configuration.add_argument("--alpha-friction", help = "Extra parameter with which to scale the fibre strain from cable-floor friction. Must have equally many values as pressure-multiplier.", type = float, nargs = '+', required = False)
+    group_configuration.add_argument("--alpha-pressure", help = "Extra parameter with which to scale the fibre strain from hydrostatic pressure. Must have equally many values as friction-multiplier.", type = float, nargs = '+', required = False)
     
     group_results = parser.add_argument_group("Saving results")
     group_results.add_argument("--out", help = "Directory path from the current working directory where to save all results.", type = str, required = True)
@@ -95,13 +95,13 @@ def read_and_process_input_arguments():
 
     assert os.path.isdir(arguments.out), f"Output path \"{arguments.out}\" doesn't exist or is not a directory"
 
-    if 'friction_multiplier' in arguments and not np.any(arguments.friction_multiplier):
+    if 'alpha_friction' in arguments and not np.any(arguments.alpha_friction):
         logger.info("--friction-multiplier contained only zeroes; disabling friction simulation")
-        del arguments.friction_multiplier
-    if 'pressure_multiplier' in arguments and not np.any(arguments.pressure_multiplier):
+        del arguments.alpha_friction
+    if 'alpha_pressure' in arguments and not np.any(arguments.alpha_pressure):
         logger.info("--pressure-multiplier contained only zeroes; disabling pressure simulation")
-        del arguments.pressure_multiplier
-    assert 'friction_multiplier' in arguments or 'pressure_multiplier' in arguments, f"Either --friction-multiplier or --pressure-multiplier (or both) must be defined and nonzero"
+        del arguments.alpha_pressure
+    assert 'alpha_friction' in arguments or 'alpha_pressure' in arguments, f"Either --friction-multiplier or --pressure-multiplier (or both) must be defined and nonzero"
     if 'alpha_friction' in arguments and 'alpha_pressure' in arguments:
         assert len(arguments.alpha_friction) == len(arguments.alpha_pressure), f"--friction-multiplier and --pressure-multiplier must have the same length, but had lengths {len(arguments.alpha_friction)} and {len(arguments.alpha_pressure)}"
 
