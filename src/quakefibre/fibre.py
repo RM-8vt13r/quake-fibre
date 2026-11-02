@@ -412,8 +412,8 @@ class Fibre(ABC):
             # Check if the Signal was already propagated through this piece
             dataset_path, dataset = get_dataset(dataset_signal, 'r', timeout_initial, timeout_maximum)
             if signal is None:
-                if 'step_stop' not in dataset.ncattrs or ('step_stop' in dataset.ncattrs and dataset.getncattr('step_stop') >= piece_step_start and dataset.getncattr('step_stop') < piece_step_stop):
-                    if 'step_stop' in dataset.ncattrs:
+                if 'step_stop' not in dataset.ncattrs() or ('step_stop' in dataset.ncattrs() and dataset.getncattr('step_stop') >= piece_step_start and dataset.getncattr('step_stop') < piece_step_stop):
+                    if 'step_stop' in dataset.ncattrs():
                         piece_step_start = dataset.getncattr('step_stop')
                     
                     logger.info(f"Propagating signal from fibre step {piece_step_start + 1} of {self.step_path.edge_count}")
