@@ -252,7 +252,7 @@ def propagate_signal(strains, model, configuration):
         for alpha_index, strain_multipliers in enumerate(zip(*alphas)):
             logger.info(f"Propagating signal for alpha values {alpha_index + 1} of {len(alphas[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
 
-            dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', timeout_initial, timeout_maximum)
+            dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
             transmitted_signal.save(dataset)
             dataset.close()
 
@@ -261,8 +261,8 @@ def propagate_signal(strains, model, configuration):
                     transmission_start_times,
                     strains,
                     strain_multipliers,
-                    timeout_initial   = timeout_initial,
-                    timeout_maximum   = timeout_maximum,
+                    timeout_initial   = arguments.timeout_initial,
+                    timeout_maximum   = arguments.timeout_maximum,
                     step_batch_size   = parameters.getint('FIBRE', 'steps_per_piece'),
                     compression       = arguments.compression,
                     compression_level = arguments.compression_level
@@ -290,7 +290,7 @@ def propagate_signal(strains, model, configuration):
 
         logger.info("Saving propagated signal")
         propagated_signal.to_device(Device.CPU)
-        dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', timeout_initial, timeout_maximum)
+        dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
         propagated_signal.save(dataset, allow_attribute_overwrite = True, compression = compression, compression_level = compression_level)
         if dataset_path:
             dataset.close()
