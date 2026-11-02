@@ -374,12 +374,21 @@ class EarthquakePressureStrainer(EarthquakeParameters):
             dataset_path, dataset = get_dataset(dataset_strains, 'a', timeout_initial, timeout_maximum)
 
             for variable_batch, variable_name in zip(variables_batch, variable_names):
-                variable_batch.save(
-                        dataset.groups[variable_name],
-                        {Dimension.DIMENSION.name + str(1): batch_edge_start},
-                        compression = compression,
-                        compression_level = compression_level
-                    )
+                if isinstance(variable_batch, Signal):
+                    variable_batch.save(
+                            dataset.groups[variable_name],
+                            {Dimension.DIMENSION.name + str(1): batch_edge_start},
+                            compression = compression,
+                            compression_level = compression_level
+                        )
+
+                elif isinstance(variable_batch, Perturbation):
+                    variable_batch.save(
+                            dataset.groups[variable_name],
+                            step_start = batch_edge_start,
+                            compression = compression,
+                            compression_level = compression_level
+                        )
 
             if dataset_path:
                 dataset.close()

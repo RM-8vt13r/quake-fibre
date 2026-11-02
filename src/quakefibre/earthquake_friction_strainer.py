@@ -478,12 +478,21 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
                     fibre_state_initial = variable_batch
                     continue
 
-                variable_batch.save(
-                        dataset.groups[variable_name],
-                        {Dimension.SAMPLES.name: batch_start},
-                        compression = compression,
-                        compression_level = compression_level
-                    )
+                if isinstance(variable_batch, Signal):
+                    variable_batch.save(
+                            dataset.groups[variable_name],
+                            {Dimension.SAMPLES.name: batch_start},
+                            compression = compression,
+                            compression_level = compression_level
+                        )
+                
+                elif isinstance(variable_batch, Perturbation):
+                    variable_batch.save(
+                            dataset.groups[variable_name],
+                            sample_start = batch_start,
+                            compression = compression,
+                            compression_level = compression_level
+                        )
             
             if dataset_path:
                 dataset.close()
