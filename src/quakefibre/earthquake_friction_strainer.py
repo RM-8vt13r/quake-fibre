@@ -362,7 +362,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         return_list.append(
             Perturbation(
                 path = path,
-                strains = fibre_strains.samples,
+                strains = fibre_strains.samples[:, :, 0],
                 sample_rate = fibre_strains.sample_rate,
                 domain = fibre_strains.domain
             ))
