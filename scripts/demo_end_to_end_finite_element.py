@@ -240,106 +240,60 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
         )
 
 def propagate_signal(strains, model, configuration):
-    fibre, _, earthquake_path, transmitted_signal = model
+    fibre, _, _, transmitted_signal = model
     arguments, parameters, logger = configuration
     alphas       = [getattr(arguments, f'alpha_{name}') for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
     strain_names = [f'strains_{name}' for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
     
-    logger.info(f"Starting signal propagation")
-
     # At what times to start transmitting the signal, to 'catch' the earthquake at different moments
     transmission_start_times = np.arange(parameters.getfloat('SIGNAL', 'transmission_start'), parameters.getfloat('SIGNAL', 'transmission_stop'), parameters.getfloat('SIGNAL', 'transmission_step')) # Zhan et al. measured 20 samples / second; transmit a short signal every 1 / 20 seconds
-    propagated_signals = []
-    for _ in zip(arguments.alpha_friction, arguments.alpha_pressure):
-        propagated_signals.append(transmitted_signal.copy())
-        if 'GPU' in arguments:
-            propagated_signals[-1].to_device(Device.CUDA)
+            
+    if 'strains_friction' in arguments or 'strains_pressure' in arguments:
+        for alpha_index, strain_multipliers in enumerate(zip(*alphas)):
+            logger.info(f"Propagating signal for alpha values {alpha_index + 1} of {len(alphas[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
 
-    # Consider one piece of the fibre at a time, to limit memory usage
-    steps_per_piece = parameters.getint('FIBRE', 'steps_per_piece')
-    step_starts = np.arange(0, fibre.step_path.edge_count, steps_per_piece)
+            dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', timeout_initial, timeout_maximum)
+            transmitted_signal.save(dataset)
+            dataset.close()
 
-    # If strains are not saved on disk, transform them to a perturbation along the whole fibre already
-    if 'seismograms' not in arguments:
-        perturbations = Perturbation.from_strains_twists(strains)
-
-    earthquake_step_start = 0
-    earthquake_step_stop  = earthquake_path.edge_count
-    start_time = time.time()
-    for piece_index, step_start in enumerate(step_starts):
-        logger.info(f"Evaluating fibre piece {piece_index + 1} of {len(step_starts)}")
-
-        step_stop = min(step_start + steps_per_piece, fibre.step_path.edge_count)
-        piece_step_path = fibre.step_path[step_start:step_stop]
-
-        # Interpolate the perturbation from the sparse earthquake path to the dense fibre path
-        if 'seismograms' in arguments:
-            earthquake_step_start_candidates = np.argwhere(earthquake_path.centre_positions  <= fibre.step_path.centre_positions[step_start])
-            earthquake_step_start = earthquake_step_start_candidates[-1, 0] if len(earthquake_step_start_candidates) > 0 else 0
-            earthquake_step_end_candidates   = np.argwhere(earthquake_path.centre_positions >= fibre.step_path.centre_positions[step_stop - 1])
-            earthquake_step_end   = earthquake_step_end_candidates[0, 0]    if len(earthquake_step_end_candidates)   > 0 else earthquake_path.edge_count - 1
-            earthquake_step_stop  = earthquake_step_end + 1
-            loaded_strains = []
-            for dataset_path, strain_name in zip(strains, strain_names):
-                _, dataset = get_dataset(dataset_path, 'r', arguments.timeout_initial, arguments.timeout_maximum)
-                if dataset.groups[strain_name].variables['samples_real'].shape[dataset.groups[strain_name].getncattr('sample_axis')] >= earthquake_step_stop:
-                    loaded_strains.append(Signal.load(dataset.groups[strain_name], {Dimension.DIMENSION.name + str(1): earthquake_step_start}, {Dimension.DIMENSION.name + str(1): earthquake_step_stop}))
-                dataset.close()
-
-            perturbations = Perturbation.from_strains_twists(loaded_strains)
-
-        logger.info("Interpolating perturbations")
-        piece_perturbations = []
-        for perturbation in perturbations:
-            piece_perturbations.append(perturbation.interpolated(
-                    original_positions = earthquake_path.centre_positions[earthquake_step_start:earthquake_step_stop],
-                    new_positions = fibre.step_path.centre_positions[step_start] + piece_step_path.centre_positions
-                ))
-
-        # Propagate signal through fibre for all values of alpha
-        for alpha_index in range(len(alphas[0])):
-            logger.info(f"Propagating for alpha value {alpha_index + 1} of {len(alphas[0])} ({', '.join([str(alphas[index][alpha_index]) + ' ' + strain_names[index].split('_')[1] for index in range(len(alphas))])})")
-            piece_perturbations_alphas = [
-                    Perturbation(
-                        start_time = piece_perturbations[0].start_time,
-                        strains = alphas[index][alpha_index] * piece_perturbations[index].strains,
-                        twists = None,
-                        sample_rate = piece_perturbations[0].sample_rate,
-                        domain = piece_perturbations[0].domain
-                    )
-                    for index in range(len(alphas))
-                ]
-
-            propagated_signals[alpha_index] = fibre(
-                    signal = propagated_signals[alpha_index],
-                    transmission_start_times = transmission_start_times,
-                    perturbations = piece_perturbations_alphas,
-                    step_start = step_start,
-                    step_stop = step_stop
+            fibre.propagate_and_save(
+                    dataset_path,
+                    transmission_start_times,
+                    strains,
+                    strain_multipliers,
+                    timeout_initial   = timeout_initial,
+                    timeout_maximum   = timeout_maximum,
+                    step_batch_size   = parameters.getint('FIBRE', 'steps_per_piece'),
+                    compression       = arguments.compression,
+                    compression_level = arguments.compression_level
                 )
-            del piece_perturbations_alphas
-        del piece_perturbations
 
-        elapsed_time = time.time() - start_time
-        remaining_time = elapsed_time / (piece_index + 1) * (len(step_starts) - (piece_index + 1))
-        logger.info(f"Evaluated {piece_index + 1} of {len(step_starts)} fibre pieces in {round(elapsed_time / 60, 1)} minutes ({round(elapsed_time / 3600, 1)} hours), an estimated {round(remaining_time / 60, 1)} minutes ({round(remaining_time / 3600, 1)} hours) remain")
+        return
 
-    if 'GPU' in arguments:
-        for propagated_signal in propagated_signals:
-            propagated_signal.to_device(Device.CPU)
-        
-    return propagated_signals
+    for alpha_index, strain_multipliers in enumerate(zip(*alphas)):
+        logger.info(f"Propagating signal for alpha values {alpha_index + 1} of {len(alphas[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
 
-def save_results(propagated_signals, configuration):
-    arguments, _, logger = configuration
-    alphas       = [getattr(arguments, f'alpha_{name}') for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
-    strain_names = [name for name in ('friction', 'pressure') if f'alpha_{name}' in arguments]
+        propagated_signal = transmitted_signal.copy()
+        if 'GPU' in arguments:
+            propagated_signal.to_device(Device.CUDA)
 
-    logger.info(f"Saving results")
-    for alpha_index in range(len(alphas[0])):
-        propagated_signal = propagated_signals[alpha_index]
-        with nc.Dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(alpha[alpha_index]) for strain_name, alpha in zip(strain_names, alphas)]) + '.nc'), 'w') as propagated_signal_dataset:
-            propagated_signal.save(propagated_signal_dataset, compression = arguments.compression, compression_level = arguments.compression_level)
+        perturbations_alpha = []
+        for strain_multiplier, perturbation in zip(strain_multipliers, perturbations):
+            perturbations_alpha.append(perturbation.interpolated(fibre.step_path))
+            perturbations_alpha[-1].strains = perturbations_alpha[-1].strains * strain_multiplier
+
+        propagated_signal = fibre.propagate(
+                propagated_signal,
+                transmission_start_times,
+                perturbations_alpha,
+            )
+
+        logger.info("Saving propagated signal")
+        propagated_signal.to_device(Device.CPU)
+        dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', timeout_initial, timeout_maximum)
+        propagated_signal.save(dataset, allow_attribute_overwrite = True, compression = compression, compression_level = compression_level)
+        if dataset_path:
+            dataset.close()
 
 if __name__ == '__main__':
     configuration      = read_and_process_input_arguments()
@@ -349,8 +303,5 @@ if __name__ == '__main__':
 
     del local_seismograms
     model[1] = None
-    propagated_signals = propagate_signal(strains, model, configuration)
-
-    del model
-    del strains
-    save_results(propagated_signals, configuration)
+    model[2] = None
+    propagate_signal(strains, model, configuration)

@@ -11,7 +11,7 @@ from .constants import Dimension
 from .dataset import create_dimensions, create_variables, read_variable, write_variable
 
 class Path:
-    def __init__(self, longitudes: np.ndarray = None, latitudes: np.ndarray = None, lengths: np.ndarray = None):
+    def __init__(self, longitudes: np.ndarray = None, latitudes: np.ndarray = None, lengths: np.ndarray = None, start_position: float = 0.):
         """
         Create the path.
 
@@ -19,6 +19,7 @@ class Path:
         - [np.ndarray] longitudes: list of coordinate longitudes in degrees, shape [C,]; if None, lengths must be set
         - [np.ndarray] latitudes: list of coordinate latitudes in degrees, shape [C,]; if None, lengths must be set
         - [np.ndarray] lengths: list of edge lengths in km, shape [C-1,]; if None, longitudes and latitudes must be set
+        - [float] start_position: the position in km at which the path starts; see Path.positions
         """
         if lengths is None:
             assert longitudes is not None and latitudes is not None, f"If lengths is None, longitudes and latitudes must be defined"
@@ -50,12 +51,16 @@ class Path:
         else:
             raise ValueError("If lengths is not None, longitudes and latitudes must be None, but they weren't")
 
+        assert isinstance(start_position, (int, np.integer, float, np.floating)), f"start_position must be float, but was {type(start_position)}"
+        self._start_position = start_position
+
     def interpolated(self, positions: (np.ndarray, float)):
         """
         Create a new path from this one by linear spline interpolation.
+        If positions is an array, the new path starts at its first position. If positions is a scalar, the new path starts at the current path's first position.
 
         Inputs:
-        - positions [np.ndarray, float]: if np.ndarray, the positions along the fibre in km where to place vertices on the interpolated path. If float, the distance between vertices on the interpolated path.
+        - positions [np.ndarray, float]: if np.ndarray, the positions along the fibre in km where to place vertices on the interpolated path. If float, the distance between vertices on the interpolated path starting at self.start_position.
 
         Outputs:
         - [Path]: the interpolated path.
@@ -63,15 +68,16 @@ class Path:
         assert isinstance(positions, (int, np.integer, float, np.floating, np.ndarray, list, tuple)), f"positions must be np.ndarray or float, but was {type(positions)}"
 
         if isinstance(positions, (int, np.integer, float, np.floating)):
-            positions = np.arange(0, self.length, positions)
-            positions = np.append(positions, self.length)
+            positions  = np.arange(0, self.length, positions)
+            positions  = np.append(positions, self.length)
+            positions += self.start_position
 
         if self._longitudes is None:
-            return Path(lengths = np.diff(positions))
+            return Path(lengths = np.diff(positions), start_position = positions[0])
 
         longitudes = np.interp(positions, self.positions, self.longitudes)
         latitudes  = np.interp(positions, self.positions, self.latitudes)
-        return Path(longitudes, latitudes)
+        return Path(longitudes, latitudes, start_position = positions[0])
 
     def copy(self):
         """
@@ -81,11 +87,12 @@ class Path:
         - [Path] the copied path
         """
         if self.longitudes is None:
-            return Path(lengths = self.lengths.copy())
+            return Path(lengths = self.lengths.copy(), start_position = self.start_position)
 
         return Path(
             self.longitudes.copy(),
-            self.latitudes.copy()
+            self.latitudes.copy(),
+            start_position = self.start_position
         )
 
     def save(self, dataset: nc.Dataset, step_start: int = None, compression: str = 'zlib', compression_level: int = 4) -> nc.Dataset:
@@ -98,12 +105,15 @@ class Path:
         - compression [str]: Compression algorithm to use for saving. See https://unidata.github.io/netcdf4-python/#efficient-compression-of-netcdf-variables
         - compression_level [int]: How aggressively to compress. 0 = no compression. 1 = mild compression (fast, but large file). 9 = aggressive compression (slow, but small file)
         """
-        create_dimensions(dataset, Dimension.STEPS.name)
-        create_variables(dataset, 'lengths', 'f4', Dimension.STEPS.name, compression, compression_level)
-        write_variable(dataset, 'lengths', self.lengths, {Dimension.STEPS.name: step_start})
+        # create_dimensions(dataset, Dimension.STEPS.name)
+        # create_variables(dataset, 'lengths', 'f4', Dimension.STEPS.name, compression, compression_level)
+        # write_variable(dataset, 'lengths', self.lengths, {Dimension.STEPS.name: step_start})
+        create_dimensions(dataset, Dimension.VERTICES.name)
+        create_variables(dataset, 'positions', 'f4', Dimension.VERTICES.name, compression, compression_level)
+        write_variables(dataset, 'positions', self.positions, {Dimension.VERTICES.name: step_start})
 
         if self.longitudes is not None:
-            create_dimensions(dataset, Dimension.VERTICES.name)
+            # create_dimensions(dataset, Dimension.VERTICES.name)
             create_variables(dataset, ['longitudes', 'latitudes'], 'f8', Dimension.VERTICES.name, compression, compression_level)
             write_variable(dataset, 'longitudes', self.longitudes, {Dimension.VERTICES.name: step_start})
             write_variable(dataset, 'latitudes', self.latitudes, {Dimension.VERTICES.name: step_start})
@@ -123,17 +133,21 @@ class Path:
         outputs:
         - [Path]: the loaded Path
         """
+        positions = np.array(read_variable(dataset, 'positions', {Dimension.VERTICES.name: step_start}, {Dimension.VERTICES.name: step_stop + 1 if step_stop is not None else None}))
+
         if 'longitudes' in dataset.variables:
             path = Path(
                     longitudes = np.array(read_variable(dataset, 'longitudes', {Dimension.VERTICES.name: step_start}, {Dimension.VERTICES.name: step_stop + 1 if step_stop is not None else None})),
-                    latitudes = np.array(read_variable(dataset, 'latitudes', {Dimension.VERTICES.name: step_start}, {Dimension.VERTICES.name: step_stop + 1 if step_stop is not None else None}))
+                    latitudes = np.array(read_variable(dataset, 'latitudes', {Dimension.VERTICES.name: step_start}, {Dimension.VERTICES.name: step_stop + 1 if step_stop is not None else None})),
+                    start_position = positions[0]
                 )
 
-            assert np.allclose(path.lengths, np.array(read_variable(dataset, 'lengths', {Dimension.STEPS.name: step_start}, {Dimension.STEPS.name: step_stop}))), f"lengths of loaded Path do not match lengths saved in the dataset{f" from edge {step_start}" if step_start is not None else ""}{f" to edge {step_stop}" if step_stop is not None else ""}"
+            assert np.allclose(path.lengths, np.diff(positions)), f"lengths of loaded Path do not match lengths saved in the dataset{f" from edge {step_start}" if step_start is not None else ""}{f" to edge {step_stop}" if step_stop is not None else ""}"
 
         else:
             path = Path(
-                    lengths = np.array(read_variable(dataset, 'lengths', {Dimension.STEPS.name: step_start}, {Dimension.STEPS.name: step_stop}))
+                    lengths = np.diff(positions),
+                    start_position = positions[0]
                 )
 
         return path
@@ -176,7 +190,8 @@ class Path:
 
             return Path(
                     self.longitudes[vertex_index],
-                    self.latitudes[vertex_index]
+                    self.latitudes[vertex_index],
+                    start_position = self.positions[vertex_index[0]]
                 )
 
         else:
@@ -184,7 +199,8 @@ class Path:
                 edge_index = slice(index, index + 1, 1)
 
             return Path(
-                    lengths = self.lengths[edge_index]
+                    lengths = self.lengths[edge_index],
+                    start_position = self.positions[edge_index[0]]
                 )
 
     def __len__(self):
@@ -200,7 +216,8 @@ class Path:
         return self.vertex_count == other.vertex_count and \
             ((self._longitudes is None and other._longitudes is None) or np.allclose(self._longitudes, other._longitudes)) and \
             ((self._latitudes is None and other._latitudes is None) or np.allclose(self._latitudes, other._latitudes)) and \
-            np.allclose(self.lengths, other.lengths, atol = 1e-5)
+            np.allclose(self.lengths, other.lengths, atol = 1e-5) and \
+            np.isclose(self.start_position, other.start_position)
             
     @property
     def lengths(self):
@@ -216,7 +233,7 @@ class Path:
     @property
     def length(self):
         """
-        [float] length of the whole path
+        [float] length of the whole path in km
         """
         return np.sum(self.lengths)
 
@@ -284,11 +301,22 @@ class Path:
         raise AttributeError("The path coordinates cannot be set after path creation; create a new path instead")
 
     @property
+    def start_position(self):
+        """
+        [float] the starting position of the path, i.e., the first value in Path.positions
+        """
+        return self._start_position
+
+    @start_position.setter
+    def start_position(self, value):
+        raise AttributeError("The path start position cannot be set directly; create a new path instead")
+
+    @property
     def positions(self):
         """
-        [np.ndarray] distance along the path between the first vertex and each path vertex, shape [C,]
+        [np.ndarray] distance along the path in km between the first vertex and each path vertex, shape [C,]
         """
-        return np.append([0], np.cumsum(self.lengths))
+        return np.append([0], np.cumsum(self.lengths)) + self.start_position
 
     @positions.setter
     def positions(self, value):

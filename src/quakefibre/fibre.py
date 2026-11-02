@@ -8,6 +8,7 @@ import logging
 import sys
 from abc import ABC, abstractmethod
 from requests import HTTPError, ConnectionError, Timeout
+import time
 
 from tqdm import tqdm
 import numpy as np
@@ -25,7 +26,7 @@ from .utilities import dB2linear, exponential_backoff
 from .signal import Signal
 from .perturbation import Perturbation
 from .path import Path
-from .dataset import create_attributes, create_dimensions, create_groups, create_variables, write_variable, read_variable
+from .dataset import create_attributes, create_dimensions, create_groups, create_variables, write_variable, read_variable, get_dataset
 
 logger = logging.getLogger()
 
@@ -195,13 +196,25 @@ class Fibre(ABC):
         Initialise birefringences with random moduli, e.g. using the random modulus model.
         """
 
-    def __call__(self, signal: Signal, transmission_start_times: (float, np.ndarray) = 0, perturbations: (Perturbation, list) = [], step_start: int = None, step_stop: int = None) -> Signal:
+    def __call__(self,
+            signal: Signal,
+            transmission_start_times: (float, np.ndarray) = 0,
+            perturbations: (Perturbation, list) = [],
+            step_start: int = None,
+            step_stop: int = None
+        ) -> Signal:
         """
         Make fibre instances callable; see propagate()
         """
         return self.propagate(signal, transmission_start_times, perturbations, step_start, step_stop)
 
-    def propagate(self, signal: Signal, transmission_start_times: (float, np.ndarray) = 0, perturbations: (Perturbation, list) = [], step_start: int = None, step_stop: int = None) -> Signal:
+    def propagate(self,
+            signal: Signal,
+            transmission_start_times: (float, np.ndarray) = 0,
+            perturbations: (Perturbation, list) = [],
+            step_start: int = None,
+            step_stop: int = None
+        ) -> Signal:
         """
         Propagate a dual-polarisation signal envelope through the (possibly perturbed) optical fibre.
         
@@ -271,7 +284,17 @@ class Fibre(ABC):
 
         return signal
 
-    def Jones(self, sample_rate: float = None, sample_count: int = 1, carrier_wavelength: float = 1550., device: Device = Device.CPU, signal: Signal = None, transmission_start_times: (float, np.ndarray) = 0, perturbations: (Perturbation, list) = [], step_start: int = None, step_stop: int = None) -> np.ndarray:
+    def Jones(self,
+            sample_rate: float = None,
+            sample_count: int = 1,
+            carrier_wavelength: float = 1550.,
+            device: Device = Device.CPU,
+            signal: Signal = None,
+            transmission_start_times: (float, np.ndarray) = 0,
+            perturbations: (Perturbation, list) = [],
+            step_start: int = None,
+            step_stop: int = None
+        ) -> np.ndarray:
         """
         Calculate the fibre Jones matrix.
         The matrix will exclude any noise or nonlinear effects.
@@ -328,7 +351,122 @@ class Fibre(ABC):
 
         return Jones_matrices
 
-    def accumulate_differential_group_delays(self, device: Device = Device.CPU, transmission_start_times: (float, np.ndarray) = 0, perturbations: (Perturbation, list) = [], step_start: int = None, step_stop: int = None) -> np.ndarray:
+    def propagate_and_save(self,
+            dataset_signal: (nc.Dataset, str),
+            transmission_start_times: (float, np.ndarray) = 0,
+            dataset_perturbations: (nc.Dataset, str, list) = [],
+            strain_multipliers: (float, list) = 1.,
+            step_start: int = None,
+            step_stop: int = None,
+            timeout_initial: float = None,
+            timeout_maximum: float = None,
+            step_batch_size: int = None,
+            compression: str = 'zlib',
+            compression_level: int = 4
+        ):
+        """
+        Call propagate() and save the results to disk.
+        Eventual perturbations must be on disk as well.
+        Allows spatially batched calls, loading one piece of fibre at a time to save memory.
+
+        Inputs:
+        - dataset_signal [nc.Dataset, str]: Dataset with the signal to propagate through the channel, shape [R,B,S,P] with number of realisations R or R = 1, batch size B, sample count S and principal polarisations P = 2. Propagation results will overwrite this Dataset's contents.
+        - transmission_start_times [float, np.ndarray]: timestamp(s) at which the signal transmission(s) begins in s, relative to the start time of a perturbation. If not a float, shape [T,].
+        - dataset_perturbations [nc.Dataset, str, list]: Model these perturbations during signal transmission, in order of appearance. Shape [P,], where P is the number of Perturbations. All birefringence scaling is applied before addition. nc.Datasets are used directly, strs are paths to .nc files.
+        - strain_multipliers [float, list]: Multiply perturbation strains with these values. If a scalar, all perturbation strains are multiplied by this value. If a list, tuple or array of shape [P,], each perturbation in perturbations is multiplied by the corresponding multiplier.
+        - step_start [int]: Index of the first fibre step to model. If None, defaults to 0.
+        - step_stop [int]: Index of the first fibre step not to model. If None, defaults to self.step_path.edge_count
+        - timeout_initial [float]: If access to a disk resource is denied, wait S seconds before trying again. S starts as timeout_initial and doubles at each denial.
+        - timeout_maximum [float]: Maximum time to wait for a locked resource until trying again
+        - step_batch_size [int]: How many fibre steps to load into memory at a time
+        - compression [str]: NetCDF4 compression algorithm to use
+        - compression_level [int]: NetCDF4 compression strength to use (1 = fast, large file, 9 = slow, small file)
+        """
+        assert isinstance(dataset_signal, (nc.Dataset, str)), f"dataset_signal must be a Dataset or str, but was a {type(dataset_signal)}"
+
+        if not isinstance(dataset_perturbations, (list, tuple)):
+            dataset_perturbations = [perturbations]
+        for perturbation_index, dataset_perturbation in enumerate(dataset_perturbations):
+            assert isinstance(dataset_perturbation, (nc.Dataset, str)), f"Each element of dataset_perturbations must be a Dataset or str, but index {perturbation_index} contained a {type(dataset_perturbation)}"
+
+        if not isinstance(strain_multipliers, (list, tuple, np.ndarray, cp.ndarray)):
+            strain_multipliers = signal.xp.array([strain_multipliers] * len(dataset_perturbations))
+        assert len(strain_multipliers) == len(dataset_perturbations), f"strain_multipliers and dataset_perturbations must have the same lengths, but had lengths {len(strain_multipliers)} and {len(dataset_perturbations)}"
+        for strain_multiplier_index, strain_multiplier in enumerate(strain_multipliers):
+            assert isinstance(strain_multiplier, (int, np.integer, float, np.floating)), f"strain_multipliers must contain floats, but index {strain_multiplier_index} contained a {type(strain_multiplier)}"
+
+        logger.info("Starting signal propagation")
+
+        transmission_start_times = transmission_start_times.copy()
+        
+        dataset_path, dataset = get_dataset(dataset_signal, 'r', timeout_initial, timeout_maximum)
+        signal = None
+
+        start_time = time.time()
+        piece_count = int(ceil(self.step_path.edge_count / step_batch_size))
+        for piece_index in range(piece_count):
+            # Indices of the fibre steps in this piece
+            piece_step_start = piece_index * step_batch_size
+            piece_step_stop  = min(piece_step_start + step_batch_size, self.step_path.edge_count)
+
+            # Check if the Signal was already propagated through this piece
+            dataset_path, dataset = get_dataset(dataset_signal, 'r', timeout_initial, timeout_maximum)
+            if signal is None:
+                if 'step_stop' not in dataset.ncattrs or ('step_stop' in dataset.ncattrs and dataset.getncattr('step_stop') >= piece_step_start and dataset.getncattr('step_stop') < piece_step_stop):
+                    if 'step_stop' in dataset.ncattrs:
+                        piece_step_start = dataset.getncattr('step_stop')
+                    
+                    logger.info(f"Propagating signal from fibre step {piece_step_start + 1} of {self.step_path.edge_count}")
+                    signal = Signal.load(dataset)
+                    if dataset_path:
+                        dataset.close()
+                
+                else:
+                    logger.info(f"Signal was already propagated through fibre steps {piece_step_start + 1}-{piece_step_stop}, skipping..")
+                    continue
+
+            # Path of this fibre piece
+            piece_step_path  = self.step_path[piece_step_start:piece_step_stop]
+
+            # Load and scale perturbations
+            piece_perturbations = []
+            for perturbation_index, (dataset_perturbation, strain_multiplier) in enumerate(zip(dataset_perturbations, strain_multipliers)):
+                dataset_path, dataset = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
+                piece_perturbations.append(Perturbation.load(dataset))
+                if dataset_path:
+                    dataset.close()
+
+                piece_perturbations[perturbation_index] = piece_perturbations[perturbation_index].interpolate(piece_step_path)
+                piece_perturbations[perturbation_index].strains = piece_perturbations[perturbation_index].strains * strain_multipliers[perturbation_index]
+
+            # Propagate through this piece
+            logger.info(f"Propagating through fibre steps {piece_step_start + 1}-{piece_step_stop} of {self.step_path.edge_count}")
+            signal = self.propagate(signal, transmission_start_times, piece_perturbations, piece_step_start, piece_step_stop)
+
+            # In the next piece, the transmission will start slightly later due to the finite speed of light
+            transmission_start_times += piece_step_path.length / self.group_velocity(signal.carrier_wavelength)
+
+            # Save stuff
+            logger.info("Saving intermediate propagation result")
+            dataset_path, dataset = get_dataset(dataset_signal, 'a', timeout_initial, timeout_maximum)
+            signal.save(dataset, allow_attribute_overwrite = True, compression = compression, compression_level = compression_level)
+            create_attributes(dataset, 'step_stop', piece_step_stop, allow_overwrite = True)
+            if dataset_path:
+                dataset.close()
+
+            elapsed_time = time.time() - start_time
+            remaining_time = elapsed_time / (piece_index + 1) * (len(step_starts) - (piece_index + 1))
+            logger.info(f"Evaluated {piece_index + 1} of {len(step_starts)} fibre pieces in {round(elapsed_time / 60, 1)} minutes ({round(elapsed_time / 3600, 1)} hours), an estimated {round(remaining_time / 60, 1)} minutes ({round(remaining_time / 3600, 1)} hours) remain")
+        
+        logger.info("Propagation finished and saved")
+
+    def accumulate_differential_group_delays(self,
+            device: Device = Device.CPU,
+            transmission_start_times: (float, np.ndarray) = 0,
+            perturbations: (Perturbation, list) = [],
+            step_start: int = None,
+            step_stop: int = None
+        ) -> np.ndarray:
         """
         Accumulated differential group delay in ps, shape [R] where R is the number of fibre realisations.
         See Jones() for an explanation of the arguments.
@@ -504,7 +642,7 @@ class Fibre(ABC):
 
     def group_velocity(self, carrier_wavelength: float):
         """
-        Obtain the fibre propagation constant (inverse of group velocity) for a specific signal in km/s
+        Obtain the fibre group velocity for a specific signal in km/s
 
         Inputs:
         - carrier_wavelength [float]: the carrier wavelength at which to obtain the propagation constant

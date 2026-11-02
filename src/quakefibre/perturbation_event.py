@@ -54,4 +54,4 @@ class PerturbationEvent(ABC):
         """
         strains = self.request_fibre_strains(path, *args, **kwargs)
         twists  = self.request_fibre_twists(path, *args, **kwargs)
-        return Perturbation.from_strains_twist(strains, twists)
+        return Perturbation.from_strains_twists(path, strains, twists)
