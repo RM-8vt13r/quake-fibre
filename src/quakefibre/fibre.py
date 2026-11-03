@@ -436,7 +436,7 @@ class Fibre(ABC):
                 
                 else:
                     logger.info(f"Signal was already propagated through fibre steps {piece_step_start + 1}-{piece_step_stop}, skipping..")
-                    transmission_start_times += self.step_path[piece_step_start:piece_step_stop].length / self.group_velocity(signal.carrier_wavelength)
+                    transmission_start_times += self.step_path[piece_step_start:piece_step_stop].length / self.group_velocity(dataset.getncattr('carrier_wavelength'))
                     continue
 
             # Path of this fibre piece
