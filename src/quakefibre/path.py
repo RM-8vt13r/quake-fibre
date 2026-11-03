@@ -110,7 +110,7 @@ class Path:
         # write_variable(dataset, 'lengths', self.lengths, {Dimension.STEPS.name: step_start})
         create_dimensions(dataset, Dimension.VERTICES.name)
         create_variables(dataset, 'positions', 'f4', Dimension.VERTICES.name, compression, compression_level)
-        write_variables(dataset, 'positions', self.positions, {Dimension.VERTICES.name: step_start})
+        write_variable(dataset, 'positions', self.positions, {Dimension.VERTICES.name: step_start})
 
         if self.longitudes is not None:
             # create_dimensions(dataset, Dimension.VERTICES.name)
