@@ -254,7 +254,7 @@ def propagate_signal(strains, model, configuration):
             logger.info(f"Propagating signal for multiplier values {multiplier_index + 1} of {len(multipliers[0])} (" + ", ".join([strain_name + " = " + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
 
             dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
-            transmitted_signal.save(dataset)
+            transmitted_signal.save(dataset, allow_attribute_overwrite = True, compression = arguments.compression, compression_level = arguments.compression_level)
             dataset.close()
 
             fibre.propagate_and_save(
