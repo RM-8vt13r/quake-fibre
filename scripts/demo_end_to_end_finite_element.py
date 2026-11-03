@@ -250,17 +250,21 @@ def propagate_signal(strains, model, configuration):
             
     if 'strains_friction' in arguments or 'strains_pressure' in arguments:
         for multiplier_index, strain_multipliers in enumerate(zip(*multipliers)):
-            logger.info(f"Propagating signal for multiplier values {multiplier_index + 1} of {len(multipliers[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
+            logger.info(f"Propagating signal for multiplier values {multiplier_index + 1} of {len(multipliers[0])} (" + ", ".join([strain_name + " = " + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
 
             dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
             transmitted_signal.save(dataset)
             dataset.close()
 
+            import pdb
+            pdb.set_trace()
             fibre.propagate_and_save(
                     dataset_path,
                     transmission_start_times,
-                    [strain + ':' + strain_name for strain, strain_name in zip(strains, strain_names)],
+                    strains,
+                    strain_names,
                     strain_multipliers,
+                    device = Device.GPU if 'GPU' in arguments else Device.CPU,
                     timeout_initial   = arguments.timeout_initial,
                     timeout_maximum   = arguments.timeout_maximum,
                     step_batch_size   = parameters.getint('FIBRE', 'steps_per_piece'),
