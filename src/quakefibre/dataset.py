@@ -217,6 +217,6 @@ def get_dataset(dataset: (nc.Dataset, str), mode: str = 'r', timeout_initial: fl
             for group in path[1:]:
                 dataset = dataset.groups[group]
 
-        return path, dataset
+        return ':'.join(path), dataset
     
     return None, dataset
