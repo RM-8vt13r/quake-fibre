@@ -264,7 +264,7 @@ def propagate_signal(strains, model, configuration):
                     strains,
                     strain_names,
                     strain_multipliers,
-                    device = Device.GPU if 'GPU' in arguments else Device.CPU,
+                    device = Device.CUDA if 'GPU' in arguments else Device.CPU,
                     timeout_initial   = arguments.timeout_initial,
                     timeout_maximum   = arguments.timeout_maximum,
                     step_batch_size   = parameters.getint('FIBRE', 'steps_per_piece'),
