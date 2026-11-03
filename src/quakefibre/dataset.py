@@ -1,6 +1,8 @@
 """
 Wrapper around the netCDF4 Dataset, with extra functions to easily make bulk dimensions and variables.
 """
+import os
+
 import numpy as np
 import netCDF4 as nc
 
