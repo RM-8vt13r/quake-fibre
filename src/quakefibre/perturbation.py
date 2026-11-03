@@ -41,17 +41,23 @@ class Perturbation(Signal):
 
         samples = np.zeros(shape = (*(strains if strains is not None else twists).shape, 2), dtype = float)
 
+        self._strains = False
         if strains is not None:
             assert len(strains.shape) == 2, f"strains must have shape [K, T], but had shape {strains.shape}"
             samples[:, :, 0] = strains
+            self._strains = True
 
+        self._twists = False
         if twists is not None:
             assert len(twists.shape) == 2, f"twists must have shape [K, T], but had shape {twists.shape}"
             assert twists.shape == samples.shape[:-1], f"twists must have shape [K, T] ({samples.shape[:2]}), but had shape {twists.shape}"
             samples[:, :, 1]  = twists
+            self._twists = True
         
         assert not path or path.edge_count == samples.shape[0], f"path must have K ({samples.shape[0]}) edges, but had {path.edge_count}"
         self._path = path
+
+        self._strains_
 
         super().__init__(
                 samples = samples,
@@ -147,7 +153,7 @@ class Perturbation(Signal):
 
         super().save(dataset, step_starts, allow_attribute_overwrite, compression, compression_level)
 
-        create_attributes(dataset, 'start_time', self.start_time, allow_attribute_overwrite)
+        create_attributes(dataset, ('start_time', 'strains', 'twists'), (self.start_time, self._strains, self._twists), allow_attribute_overwrite)
 
         if self.path:
             create_groups(dataset, 'path')
@@ -196,8 +202,8 @@ class Perturbation(Signal):
         return Perturbation(
                 start_time  = start_time,
                 path        = path,
-                strains     = signal.samples[..., 0],
-                twists      = signal.samples[..., 1],
+                strains     = signal.samples[..., 0] if dataset.getncattr('strains') else None,
+                twists      = signal.samples[..., 1] if dataset.getncattr('twists') else None,
                 sample_rate = signal.sample_rate,
                 domain      = signal.domain
             )
@@ -289,11 +295,12 @@ class Perturbation(Signal):
         """
         [np.ndarray, cp.ndarray] The perturbation-induces material strain at each fibre path edge in the time domain, or None if no strains are present. Shape [K, T] where K is the number of fibre steps and T the number of perturbation time steps.
         """
-        return self.samples_time[:, :, 0].real #if self._perturbation_presence[0] else None
+        return self.samples_time[:, :, 0].real if self._strains else None
 
     @strains.setter
     def strains(self, value):
         self.samples_time[:, :, 0] = value
+        self._strains = True
         # raise AttributeError("Cannot set strains directly; make a new Perturbation instead")
 
     @property
@@ -301,9 +308,10 @@ class Perturbation(Signal):
         """
         [np.ndarray, cp.ndarray] The major angle orientation offsets of this Perturbation in radians in the time domain, shape [K, T] where K is the number of fibre steps and T the number of perturbation time steps, or None if this perturbation is not present.
         """
-        return self.samples_time[:, :, 1].real #if self._perturbation_presence[1] else None
+        return self.samples_time[:, :, 1].real if self._twists else None
 
     @twists.setter
     def twists(self, value):
         self.samples_time[:, :, 1] = value
+        self._twists = True
         # raise AttributeError("Cannot set twists after creating the Perturbation; make a new Perturbation instead")
