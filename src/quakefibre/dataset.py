@@ -212,7 +212,8 @@ def get_dataset(dataset: (nc.Dataset, str), mode: str = 'r', timeout_initial: fl
     """
     if isinstance(dataset, str):
         path = dataset.split(':')
-        dataset = exponential_backoff(nc.Dataset, (dataset, mode), timeout_initial, timeout_maximum, (OSError,), "Couldn't open dataset at \"" + dataset + "\" in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
+        assert mode != 'r' or os.path.isfile(path[0]), f"Attempted to open non-existing Dataset at {path[0]} in r(ead) mode"
+        dataset = exponential_backoff(nc.Dataset, (path[0], mode), timeout_initial, timeout_maximum, (OSError,), "Couldn't open dataset at \"" + dataset + "\" in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
         if len(path) > 1:
             for group in path[1:]:
                 dataset = dataset.groups[group]
