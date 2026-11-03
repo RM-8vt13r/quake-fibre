@@ -13,7 +13,7 @@ from .constants import Domain, Device, Dimension
 from .signal import Signal
 from .utilities import rotation_matrix
 from .path import Path
-from .dataset import create_attributes, create_dimensions, create_variables, write_variable, read_variable
+from .dataset import create_groups, create_attributes, create_dimensions, create_variables, write_variable, read_variable
 
 class Perturbation(Signal):
     def __init__(self,
