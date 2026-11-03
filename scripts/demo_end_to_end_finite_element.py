@@ -34,6 +34,7 @@ def read_and_process_input_arguments():
     group_results = parser.add_argument_group("Saving results")
     group_results.add_argument("--out", help = "Directory path from the current working directory where to save all results.", type = str, required = True)
     group_results.add_argument("--make-out", help = "If --out doesn't exist, and the --make-out flag is passed, create a new directory at --out.", action = argparse.BooleanOptionalAction, default = False, required = False)
+    group_results.add_argument("--save-intermediate", help = "If --save-intermediate is passed, intermediate propagation results are saved to --out. If the simulation is interrupted and restarted, it will continue from the last saved intermediate result", action = argparse.BooleanOptionalAction, default = False, required = False)
     
     group_seismograms = parser.add_argument_group("Saving and loading raw and processed synthetic seismograms")
     group_seismograms.add_argument("--seismograms", help = "File path from the current working directory where to save/load earthquake seismograms obtained from Syngine (ending with .nc extension). If not defined, don't save or load earthquake seismograms from disk. If defined, --strains-friction and --strains-pressure must be defined if their respective multiplier is nonzero.", type = str, required = False)

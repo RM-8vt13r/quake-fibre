@@ -363,6 +363,7 @@ class Fibre(ABC):
             timeout_initial: float = None,
             timeout_maximum: float = None,
             step_batch_size: int = None,
+            save_intermediate: bool = False,
             compression: str = 'zlib',
             compression_level: int = 4
         ):
@@ -383,6 +384,7 @@ class Fibre(ABC):
         - timeout_initial [float]: If access to a disk resource is denied, wait S seconds before trying again. S starts as timeout_initial and doubles at each denial.
         - timeout_maximum [float]: Maximum time to wait for a locked resource until trying again
         - step_batch_size [int]: How many fibre steps to load into memory at a time
+        - save_intermediate [bool]: If true, save the intermediate result after every fibre piece. Each fibre piece's output overwrites the previous intermediate result.
         - compression [str]: NetCDF4 compression algorithm to use
         - compression_level [int]: NetCDF4 compression strength to use (1 = fast, large file, 9 = slow, small file)
         """
@@ -461,16 +463,17 @@ class Fibre(ABC):
             transmission_start_times += piece_step_path.length / self.group_velocity(signal.carrier_wavelength)
 
             # Save stuff
-            logger.info("Saving intermediate propagation result")
-            dataset_path, dataset = get_dataset(dataset_signal, 'a', timeout_initial, timeout_maximum)
-            signal.save(dataset, allow_attribute_overwrite = True, compression = compression, compression_level = compression_level)
-            create_attributes(dataset, 'step_stop', piece_step_stop, allow_overwrite = True)
-            if dataset_path:
-                dataset.close()
+            if save_intermediate or piece_index == piece_count - 1:
+                logger.info("Saving intermediate propagation result")
+                dataset_path, dataset = get_dataset(dataset_signal, 'a', timeout_initial, timeout_maximum)
+                signal.save(dataset, allow_attribute_overwrite = True, compression = compression, compression_level = compression_level)
+                create_attributes(dataset, 'step_stop', piece_step_stop, allow_overwrite = True)
+                if dataset_path:
+                    dataset.close()
 
             elapsed_time = time.time() - start_time
-            remaining_time = elapsed_time / (piece_index + 1) * (len(step_starts) - (piece_index + 1))
-            logger.info(f"Evaluated {piece_index + 1} of {len(step_starts)} fibre pieces in {round(elapsed_time / 60, 1)} minutes ({round(elapsed_time / 3600, 1)} hours), an estimated {round(remaining_time / 60, 1)} minutes ({round(remaining_time / 3600, 1)} hours) remain")
+            remaining_time = elapsed_time / (piece_index + 1) * (len(piece_count) - (piece_index + 1))
+            logger.info(f"Evaluated {piece_index + 1} of {piece_count} fibre pieces in {round(elapsed_time / 60, 1)} minutes ({round(elapsed_time / 3600, 1)} hours), an estimated {round(remaining_time / 60, 1)} minutes ({round(remaining_time / 3600, 1)} hours) remain")
         
         logger.info("Propagation finished and saved")
 
