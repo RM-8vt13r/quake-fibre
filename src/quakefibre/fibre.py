@@ -423,7 +423,6 @@ class Fibre(ABC):
             piece_step_stop  = min(piece_step_start + step_batch_size, self.step_path.edge_count)
 
             # Check if the Signal was already propagated through this piece
-            dataset_path, dataset = get_dataset(dataset_signal, 'r', timeout_initial, timeout_maximum)
             if signal is None:
                 if 'step_stop' not in dataset.ncattrs() or ('step_stop' in dataset.ncattrs() and dataset.getncattr('step_stop') >= piece_step_start and dataset.getncattr('step_stop') < piece_step_stop):
                     if 'step_stop' in dataset.ncattrs():
@@ -445,8 +444,11 @@ class Fibre(ABC):
             # Load and scale perturbations
             piece_perturbations = []
             for perturbation_index, (dataset_perturbation, group_perturbation, strain_multiplier) in enumerate(zip(dataset_perturbations, groups_perturbations, strain_multipliers)):
-                dataset_path, dataset = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
-                piece_perturbations.append(Perturbation.load(dataset.groups[group_perturbation]))
+                dataset_path, dataset   = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
+                perturbation_path       = Path.load(dataset.groups[group_perturbation].groups['path'])
+                perturbation_step_start = np.argwhere(perturbation_path.positions <= self.step_path.positions[piece_step_start])[-1]
+                perturbation_step_stop  = np.argwhere(perturbation_path.positions >  self.step_path.positions[piece_step_stop] - 1)[0] + 1
+                piece_perturbations.append(Perturbation.load(dataset.groups[group_perturbation], perturbation_step_start, perturbation_step_stop).interpolated(piece_step_path))
                 if dataset_path:
                     dataset.close()
 
