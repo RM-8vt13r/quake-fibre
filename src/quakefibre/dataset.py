@@ -205,21 +205,16 @@ def get_dataset(dataset: (nc.Dataset, str), mode: str = 'r', timeout_initial: fl
     Return an existing dataset or load a dataset from a file path.
 
     Inputs:
-    - dataset [nc.Dataset, str]: if nc.Dataset, return this value. If str, file path to the dataset to open. In str, ':' is treated as a separator to define groups. Multiple ':'s index nested groups.
-    - mode [str]: mode in which to open the dataset if dataset is a str (file path), e.g., 'r'(ead), 'w'(rite), 'a'(ppend), etc
+    - dataset [nc.Dataset, str]: if nc.Dataset, return this value. If str, file path to the dataset to open.
+    - mode [str]: mode in which to open the dataset if dataset is a str (file path), e.g., 'r'(ead), 'w'(rite), 'a'(ppend), etc.
 
     Outputs:
     - [str] the file path if dataset is a str (excluding the group), or None if dataset is a nc.Dataset
     - [nc.Dataset] the Dataset
     """
     if isinstance(dataset, str):
-        path = dataset.split(':')
-        assert mode != 'r' or os.path.isfile(path[0]), f"Attempted to open non-existing Dataset at {path[0]} in r(ead) mode"
-        dataset = exponential_backoff(nc.Dataset, (path[0], mode), timeout_initial, timeout_maximum, (OSError,), "Couldn't open dataset at \"" + dataset + "\" in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
-        if len(path) > 1:
-            for group in path[1:]:
-                dataset = dataset.groups[group]
-
-        return path[0], dataset
+        assert mode != 'r' or os.path.isfile(path), f"Attempted to open non-existing Dataset at {path} in r(ead) mode"
+        dataset = exponential_backoff(nc.Dataset, (path, mode), timeout_initial, timeout_maximum, (OSError,), "Couldn't open dataset at \"" + dataset + "\" in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
+        return path, dataset
     
     return None, dataset

@@ -355,7 +355,7 @@ class Fibre(ABC):
             dataset_signal: (nc.Dataset, str),
             transmission_start_times: (float, np.ndarray) = 0,
             dataset_perturbations: (nc.Dataset, str, list) = [],
-            dataset_groups: (str, list, tuple) = [],
+            groups_perturbations: (str, list, tuple) = [],
             strain_multipliers: (float, list) = 1.,
             step_start: int = None,
             step_stop: int = None,
@@ -374,7 +374,8 @@ class Fibre(ABC):
         Inputs:
         - dataset_signal [nc.Dataset, str]: Dataset with the signal to propagate through the channel, shape [R,B,S,P] with number of realisations R or R = 1, batch size B, sample count S and principal polarisations P = 2. Propagation results will overwrite this Dataset's contents.
         - transmission_start_times [float, np.ndarray]: timestamp(s) at which the signal transmission(s) begins in s, relative to the start time of a perturbation. If not a float, shape [T,].
-        - dataset_perturbations [nc.Dataset, str, list]: Model these perturbations during signal transmission, in order of appearance. Shape [P,], where P is the number of Perturbations. All birefringence scaling is applied before addition. nc.Datasets are used directly, strs are paths to .nc files. In strs, ':' are treated as a separator to specify groups.
+        - dataset_perturbations [nc.Dataset, str, list]: Model these perturbations during signal transmission, in order of appearance. Shape [P,], where P is the number of Perturbations. All birefringence scaling is applied before addition. nc.Datasets are used directly, strs are paths to .nc files.
+        - groups_perturbations [str, list, tuple]: For each element in dataset_perturbations, the name of the group in which the perturbation is stored.
         - strain_multipliers [float, list]: Multiply perturbation strains with these values. If a scalar, all perturbation strains are multiplied by this value. If a list, tuple or array of shape [P,], each perturbation in perturbations is multiplied by the corresponding multiplier.
         - step_start [int]: Index of the first fibre step to model. If None, defaults to 0.
         - step_stop [int]: Index of the first fibre step not to model. If None, defaults to self.step_path.edge_count
@@ -391,6 +392,13 @@ class Fibre(ABC):
             dataset_perturbations = [perturbations]
         for perturbation_index, dataset_perturbation in enumerate(dataset_perturbations):
             assert isinstance(dataset_perturbation, (nc.Dataset, str)), f"Each element of dataset_perturbations must be a Dataset or str, but index {perturbation_index} contained a {type(dataset_perturbation)}"
+
+        if not isinstance(groups_perturbations, (list, tuple)):
+            groups_perturbations = [groups_perturbations]
+        for perturbation_index, group_perturbation in enumerate(groups_perturbations):
+            assert isinstance(group_perturbation, str), f"Each element of dataset_perturbations must be a str, but index {perturbation_index} contained a {type(group_perturbation)}"
+
+        assert len(groups_perturbations) == len(dataset_perturbations), f"dataset_perturbations and groups_perturbations must have equal lengths, but had lengths {len(dataset_perturbations)} and {len(groups_perturbations)}"
 
         if not isinstance(strain_multipliers, (list, tuple, np.ndarray, cp.ndarray)):
             strain_multipliers = np.array([strain_multipliers] * len(dataset_perturbations))
@@ -434,9 +442,9 @@ class Fibre(ABC):
 
             # Load and scale perturbations
             piece_perturbations = []
-            for perturbation_index, (dataset_perturbation, strain_multiplier) in enumerate(zip(dataset_perturbations, strain_multipliers)):
+            for perturbation_index, (dataset_perturbation, group_perturbation, strain_multiplier) in enumerate(zip(dataset_perturbations, groups_perturbations, strain_multipliers)):
                 dataset_path, dataset = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
-                piece_perturbations.append(Perturbation.load(dataset))
+                piece_perturbations.append(Perturbation.load(dataset.groups[group_perturbation]))
                 if dataset_path:
                     dataset.close()
 
