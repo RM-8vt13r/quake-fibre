@@ -217,8 +217,8 @@ class Perturbation(Signal):
         return Perturbation.from_strains_twists(
                 start_time,
                 path,
-                [signal.samples[:, :, 0] for signal in signals],
-                [signal.samples[:, :, 1] for signal in signals]
+                [signal.samples[:, :, 0] if not np.all(signal.samples[:, :, 0] == 0) else None for signal in signals],
+                [signal.samples[:, :, 1] if not np.all(signal.samples[:, :, 1] == 0) else None for signal in signals]
             )
 
     @classmethod
