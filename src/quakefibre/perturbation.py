@@ -192,7 +192,15 @@ class Perturbation(Signal):
         if 'path' in dataset.groups:
             path = Path.load(dataset.groups['path'], step_start, step_stop)
 
-        return Perturbation.from_signals(signal, start_time, path)
+        # return Perturbation.from_signals(signal, start_time, path)
+        return Perturbation(
+                start_time  = start_time,
+                path        = path,
+                strains     = signal.samples[..., 0],
+                twists      = signal.samples[..., 1],
+                sample_rate = signal.sample_rate,
+                domain      = signal.domain
+            )
 
         # return Perturbation(
         #         path    = path,
@@ -217,8 +225,8 @@ class Perturbation(Signal):
         return Perturbation.from_strains_twists(
                 start_time,
                 path,
-                [signal.samples[:, :, 0] for signal in signals],
-                [signal.samples[:, :, 1] for signal in signals]
+                [signal[..., 0] for signal in signals],
+                [signal[..., 1] for signal in signals]
             )
 
     @classmethod
