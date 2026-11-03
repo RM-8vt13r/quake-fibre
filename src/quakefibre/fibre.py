@@ -445,6 +445,8 @@ class Fibre(ABC):
             piece_perturbations = []
             for perturbation_index, (dataset_perturbation, group_perturbation, strain_multiplier) in enumerate(zip(dataset_perturbations, groups_perturbations, strain_multipliers)):
                 dataset_path, dataset   = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
+                import pdb
+                pdb.set_trace()
                 perturbation_path       = Path.load(dataset.groups[group_perturbation].groups['path'])
                 perturbation_step_start = np.argwhere(perturbation_path.positions <= self.step_path.positions[piece_step_start])[-1]
                 perturbation_step_stop  = np.argwhere(perturbation_path.positions >  self.step_path.positions[piece_step_stop] - 1)[0] + 1
