@@ -289,7 +289,7 @@ class Perturbation(Signal):
         """
         [np.ndarray, cp.ndarray] The perturbation-induces material strain at each fibre path edge in the time domain, or None if no strains are present. Shape [K, T] where K is the number of fibre steps and T the number of perturbation time steps.
         """
-        return self.samples_time[:, :, 0].real if self._perturbation_presence[0] else None
+        return self.samples_time[:, :, 0].real #if self._perturbation_presence[0] else None
 
     @strains.setter
     def strains(self, value):
@@ -300,7 +300,7 @@ class Perturbation(Signal):
         """
         [np.ndarray, cp.ndarray] The major angle orientation offsets of this Perturbation in radians in the time domain, shape [K, T] where K is the number of fibre steps and T the number of perturbation time steps, or None if this perturbation is not present.
         """
-        return self.samples_time[:, :, 1].real if self._perturbation_presence[1] else None
+        return self.samples_time[:, :, 1].real #if self._perturbation_presence[1] else None
 
     @twists.setter
     def twists(self, value):
