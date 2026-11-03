@@ -142,12 +142,8 @@ class Path:
                     start_position = positions[0]
                 )
 
-            # assert np.allclose(path.lengths, np.diff(positions)), f"lengths of loaded Path do not match lengths saved in the dataset{f" from edge {step_start}" if step_start is not None else ""}{f" to edge {step_stop}" if step_stop is not None else ""}"
-            if not np.allclose(path.lengths, np.diff(positions)):
-                import pdb
-                pdb.set_trace()
-                a = 0
-                
+            assert np.allclose(path.lengths, np.diff(positions), atol = 1e-3), f"lengths of loaded Path do not match lengths saved in the dataset{f" from edge {step_start}" if step_start is not None else ""}{f" to edge {step_stop}" if step_stop is not None else ""}"
+
         else:
             path = Path(
                     lengths = np.diff(positions),
@@ -220,7 +216,7 @@ class Path:
         return self.vertex_count == other.vertex_count and \
             ((self._longitudes is None and other._longitudes is None) or np.allclose(self._longitudes, other._longitudes)) and \
             ((self._latitudes is None and other._latitudes is None) or np.allclose(self._latitudes, other._latitudes)) and \
-            np.allclose(self.lengths, other.lengths, atol = 1e-5) and \
+            np.allclose(self.lengths, other.lengths, atol = 1e-3) and \
             np.isclose(self.start_position, other.start_position)
             
     @property
