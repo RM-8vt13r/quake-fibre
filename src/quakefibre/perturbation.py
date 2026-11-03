@@ -139,8 +139,6 @@ class Perturbation(Signal):
         #     write_variable(dataset, 'twists', self.twists, {Dimension.STEPS.name: step_start, Dimension.SAMPLES.name: sample_start})
         # create_attributes(dataset, ('start_time', 'sample_rate', 'domain'), (self.start_time, self.sample_rate, self.domain.name), allow_attribute_overwrite)
 
-        import pdb
-        pdb.set_trace()
         step_starts = {}
         if step_start is not None:
             step_starts[Dimension.DIMENSION.name + '1'] = step_start
