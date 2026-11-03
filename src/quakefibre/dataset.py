@@ -209,7 +209,7 @@ def get_dataset(dataset: (nc.Dataset, str), mode: str = 'r', timeout_initial: fl
     - mode [str]: mode in which to open the dataset if dataset is a str (file path), e.g., 'r'(ead), 'w'(rite), 'a'(ppend), etc
 
     Outputs:
-    - [str] the file path if dataset is a str, or None if dataset is a nc.Dataset
+    - [str] the file path if dataset is a str (excluding the group), or None if dataset is a nc.Dataset
     - [nc.Dataset] the Dataset
     """
     if isinstance(dataset, str):
@@ -220,6 +220,6 @@ def get_dataset(dataset: (nc.Dataset, str), mode: str = 'r', timeout_initial: fl
             for group in path[1:]:
                 dataset = dataset.groups[group]
 
-        return ':'.join(path), dataset
+        return path[0], dataset
     
     return None, dataset
