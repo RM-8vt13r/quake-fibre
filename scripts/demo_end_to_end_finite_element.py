@@ -91,6 +91,10 @@ def read_and_process_input_arguments():
         except:
             raise AssertionError("--GPU was specified, but cupy is not operational. Make sure you have a CUDA-enabled GPU, and installed the [cuda..x] or [cuda..x-local] version of quakefibre (see README.md)")
 
+    if arguments.overwrite_out:
+        logger.info(f"Deleting existing --out file, as --overwrite-out was passed")
+        os.remove(getattr(arguments, 'out'))
+
     if not os.path.exists(arguments.out) and arguments.make_out:
         logger.info(f"Output path \"{arguments.out}\" doesn't exist, creating new directory")
         os.makedirs(arguments.out)
