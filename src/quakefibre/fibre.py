@@ -448,7 +448,7 @@ class Fibre(ABC):
                 if dataset_path:
                     dataset.close()
 
-                piece_perturbations[perturbation_index] = piece_perturbations[perturbation_index].interpolate(piece_step_path)
+                piece_perturbations[perturbation_index] = piece_perturbations[perturbation_index].interpolated(piece_step_path)
                 piece_perturbations[perturbation_index].strains = piece_perturbations[perturbation_index].strains * strain_multipliers[perturbation_index]
 
             # Propagate through this piece

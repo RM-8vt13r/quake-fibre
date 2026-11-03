@@ -256,8 +256,6 @@ def propagate_signal(strains, model, configuration):
             transmitted_signal.save(dataset)
             dataset.close()
 
-            import pdb
-            pdb.set_trace()
             fibre.propagate_and_save(
                     dataset_path,
                     transmission_start_times,
