@@ -472,7 +472,7 @@ class Fibre(ABC):
                     dataset.close()
 
             elapsed_time = time.time() - start_time
-            remaining_time = elapsed_time / (piece_index + 1) * (len(piece_count) - (piece_index + 1))
+            remaining_time = elapsed_time / (piece_index + 1) * (piece_count - (piece_index + 1))
             logger.info(f"Evaluated {piece_index + 1} of {piece_count} fibre pieces in {round(elapsed_time / 60, 1)} minutes ({round(elapsed_time / 3600, 1)} hours), an estimated {round(remaining_time / 60, 1)} minutes ({round(remaining_time / 3600, 1)} hours) remain")
         
         logger.info("Propagation finished and saved")
