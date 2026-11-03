@@ -57,8 +57,6 @@ class Perturbation(Signal):
         assert not path or path.edge_count == samples.shape[0], f"path must have K ({samples.shape[0]}) edges, but had {path.edge_count}"
         self._path = path
 
-        self._strains_
-
         super().__init__(
                 samples = samples,
                 sample_rate = sample_rate,
@@ -153,7 +151,7 @@ class Perturbation(Signal):
 
         super().save(dataset, step_starts, allow_attribute_overwrite, compression, compression_level)
 
-        create_attributes(dataset, ('start_time', 'strains', 'twists'), (self.start_time, self._strains, self._twists), allow_attribute_overwrite)
+        create_attributes(dataset, ('start_time', 'strains', 'twists'), (self.start_time, int(self._strains), int(self._twists)), allow_attribute_overwrite)
 
         if self.path:
             create_groups(dataset, 'path')
