@@ -298,7 +298,7 @@ class Signal:
 
         return Signal(
                 samples = samples,
-                **{key: dataset.getncattr(key) for key in dataset.ncattrs()}
+                **{key: dataset.getncattr(key) for key in dataset.ncattrs() if key in ('sample_rate', 'sample_axis', 'domain', 'carrier_wavelength')}
             )
 
     @property
