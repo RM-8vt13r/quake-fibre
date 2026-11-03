@@ -436,7 +436,7 @@ class Fibre(ABC):
             piece_perturbations = []
             for perturbation_index, (dataset_perturbation, strain_multiplier) in enumerate(zip(dataset_perturbations, strain_multipliers)):
                 dataset_path, dataset = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
-                piece_perturbations.append(Perturbation.load(dataset.groups['strains_friction']))
+                piece_perturbations.append(Perturbation.load(dataset))
                 if dataset_path:
                     dataset.close()
 
