@@ -139,7 +139,13 @@ class Perturbation(Signal):
         #     write_variable(dataset, 'twists', self.twists, {Dimension.STEPS.name: step_start, Dimension.SAMPLES.name: sample_start})
         # create_attributes(dataset, ('start_time', 'sample_rate', 'domain'), (self.start_time, self.sample_rate, self.domain.name), allow_attribute_overwrite)
 
-        super().save(dataset, {Dimension.DIMENSION.name + '1': step_start, Dimension.SAMPLES.name: sample_start}, allow_attribute_overwrite, compression, compression_level)
+        step_starts = {}
+        if step_start is not None:
+            step_starts[Dimension.DIMENSION.name + '1'] = step_start
+        if sample_start is not None:
+            step_starts[Dimension.SAMPLES.name] = sample_start
+
+        super().save(dataset, step_starts, allow_attribute_overwrite, compression, compression_level)
 
         create_attributes(dataset, 'start_time', self.start_time, allow_attribute_overwrite)
 
