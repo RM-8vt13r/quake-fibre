@@ -213,8 +213,8 @@ def get_dataset(dataset: (nc.Dataset, str), mode: str = 'r', timeout_initial: fl
     - [nc.Dataset] the Dataset
     """
     if isinstance(dataset, str):
-        assert mode != 'r' or os.path.isfile(path), f"Attempted to open non-existing Dataset at {path} in r(ead) mode"
-        dataset = exponential_backoff(nc.Dataset, (path, mode), timeout_initial, timeout_maximum, (OSError,), "Couldn't open dataset at \"" + dataset + "\" in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
-        return path, dataset
+        assert mode != 'r' or os.path.isfile(dataset), f"Attempted to open non-existing Dataset at {dataset} in r(ead) mode"
+        dataset_instance = exponential_backoff(nc.Dataset, (dataset, mode), timeout_initial, timeout_maximum, (OSError,), "Couldn't open dataset at \"" + dataset + "\" in " + ('read' if mode == 'r' else 'append') + " mode; waiting {} seconds before trying again")
+        return dataset, dataset_instance
     
     return None, dataset
