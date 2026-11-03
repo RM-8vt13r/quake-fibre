@@ -448,8 +448,8 @@ class Fibre(ABC):
                 import pdb
                 pdb.set_trace()
                 perturbation_path       = Path.load(dataset.groups[group_perturbation].groups['path'])
-                perturbation_step_start = np.argwhere(perturbation_path.positions <= self.step_path.positions[piece_step_start])[-1]
-                perturbation_step_stop  = np.argwhere(perturbation_path.positions >  self.step_path.positions[piece_step_stop] - 1)[0] + 1
+                perturbation_step_start = np.argwhere(perturbation_path.positions <= self.step_path.positions[piece_step_start])[-1, 0]
+                perturbation_step_stop  = np.argwhere(perturbation_path.positions >  self.step_path.positions[piece_step_stop] - 1)[0, 0] + 1
                 piece_perturbations.append(Perturbation.load(dataset.groups[group_perturbation], perturbation_step_start, perturbation_step_stop).interpolated(piece_step_path))
                 if dataset_path:
                     dataset.close()
