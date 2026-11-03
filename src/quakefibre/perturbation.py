@@ -293,7 +293,8 @@ class Perturbation(Signal):
 
     @strains.setter
     def strains(self, value):
-        raise AttributeError("Cannot set strains directly; make a new Perturbation instead")
+        self.samples_time[:, :, 0] = value
+        # raise AttributeError("Cannot set strains directly; make a new Perturbation instead")
 
     @property
     def twists(self):
@@ -304,4 +305,5 @@ class Perturbation(Signal):
 
     @twists.setter
     def twists(self, value):
-        raise AttributeError("Cannot set twists after creating the Perturbation; make a new Perturbation instead")
+        self.samples_time[:, :, 1] = value
+        # raise AttributeError("Cannot set twists after creating the Perturbation; make a new Perturbation instead")
