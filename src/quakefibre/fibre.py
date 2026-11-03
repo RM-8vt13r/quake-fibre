@@ -359,6 +359,7 @@ class Fibre(ABC):
             strain_multipliers: (float, list) = 1.,
             step_start: int = None,
             step_stop: int = None,
+            device: Device = Device.CPU,
             timeout_initial: float = None,
             timeout_maximum: float = None,
             step_batch_size: int = None,
@@ -377,6 +378,7 @@ class Fibre(ABC):
         - strain_multipliers [float, list]: Multiply perturbation strains with these values. If a scalar, all perturbation strains are multiplied by this value. If a list, tuple or array of shape [P,], each perturbation in perturbations is multiplied by the corresponding multiplier.
         - step_start [int]: Index of the first fibre step to model. If None, defaults to 0.
         - step_stop [int]: Index of the first fibre step not to model. If None, defaults to self.step_path.edge_count
+        - device [Device]: Device on which to run the simulation (Device.CPU or Device.CUDA)
         - timeout_initial [float]: If access to a disk resource is denied, wait S seconds before trying again. S starts as timeout_initial and doubles at each denial.
         - timeout_maximum [float]: Maximum time to wait for a locked resource until trying again
         - step_batch_size [int]: How many fibre steps to load into memory at a time
@@ -391,7 +393,7 @@ class Fibre(ABC):
             assert isinstance(dataset_perturbation, (nc.Dataset, str)), f"Each element of dataset_perturbations must be a Dataset or str, but index {perturbation_index} contained a {type(dataset_perturbation)}"
 
         if not isinstance(strain_multipliers, (list, tuple, np.ndarray, cp.ndarray)):
-            strain_multipliers = signal.xp.array([strain_multipliers] * len(dataset_perturbations))
+            strain_multipliers = np.array([strain_multipliers] * len(dataset_perturbations))
         assert len(strain_multipliers) == len(dataset_perturbations), f"strain_multipliers and dataset_perturbations must have the same lengths, but had lengths {len(strain_multipliers)} and {len(dataset_perturbations)}"
         for strain_multiplier_index, strain_multiplier in enumerate(strain_multipliers):
             assert isinstance(strain_multiplier, (int, np.integer, float, np.floating)), f"strain_multipliers must contain floats, but index {strain_multiplier_index} contained a {type(strain_multiplier)}"
@@ -443,7 +445,9 @@ class Fibre(ABC):
 
             # Propagate through this piece
             logger.info(f"Propagating through fibre steps {piece_step_start + 1}-{piece_step_stop} of {self.step_path.edge_count}")
+            signal.to_device(device)
             signal = self.propagate(signal, transmission_start_times, piece_perturbations, piece_step_start, piece_step_stop)
+            signal.to_device(Device.CPU) # We have to return to CPU to save the intermediate result
 
             # In the next piece, the transmission will start slightly later due to the finite speed of light
             transmission_start_times += piece_step_path.length / self.group_velocity(signal.carrier_wavelength)
