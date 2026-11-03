@@ -142,8 +142,12 @@ class Path:
                     start_position = positions[0]
                 )
 
-            assert np.allclose(path.lengths, np.diff(positions)), f"lengths of loaded Path do not match lengths saved in the dataset{f" from edge {step_start}" if step_start is not None else ""}{f" to edge {step_stop}" if step_stop is not None else ""}"
-
+            # assert np.allclose(path.lengths, np.diff(positions)), f"lengths of loaded Path do not match lengths saved in the dataset{f" from edge {step_start}" if step_start is not None else ""}{f" to edge {step_stop}" if step_stop is not None else ""}"
+            if not np.allclose(path.lengths, np.diff(positions)):
+                import pdb
+                pdb.set_trace()
+                a = 0
+                
         else:
             path = Path(
                     lengths = np.diff(positions),
