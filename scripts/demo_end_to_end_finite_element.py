@@ -255,26 +255,27 @@ def propagate_signal(strains, model, configuration):
     transmission_start_times = np.arange(parameters.getfloat('SIGNAL', 'transmission_start'), parameters.getfloat('SIGNAL', 'transmission_stop'), parameters.getfloat('SIGNAL', 'transmission_step')) # Zhan et al. measured 20 samples / second; transmit a short signal every 1 / 20 seconds
             
     if 'strains_friction' in arguments or 'strains_pressure' in arguments:
+        logger.info(f"Initialising signal propagation")
+        dataset_paths = []
         for multiplier_index, strain_multipliers in enumerate(zip(*multipliers)):
-            logger.info(f"Propagating signal for multiplier values {multiplier_index + 1} of {len(multipliers[0])} (" + ", ".join([strain_name + " = " + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
-
             dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
             transmitted_signal.save(dataset, allow_attribute_overwrite = True, compression = arguments.compression, compression_level = arguments.compression_level)
             dataset.close()
+            dataset_paths.append(dataset_path)
 
-            fibre.propagate_and_save(
-                    dataset_path,
-                    transmission_start_times,
-                    strains,
-                    strain_names,
-                    strain_multipliers,
-                    device = Device.CUDA if 'GPU' in arguments else Device.CPU,
-                    timeout_initial   = arguments.timeout_initial,
-                    timeout_maximum   = arguments.timeout_maximum,
-                    step_batch_size   = parameters.getint('FIBRE', 'steps_per_piece'),
-                    compression       = arguments.compression,
-                    compression_level = arguments.compression_level
-                )
+        fibre.propagate_and_save(
+                dataset_paths,
+                transmission_start_times,
+                strains,
+                strain_names,
+                zip(*multipliers),
+                device = Device.CUDA if 'GPU' in arguments else Device.CPU,
+                timeout_initial   = arguments.timeout_initial,
+                timeout_maximum   = arguments.timeout_maximum,
+                step_batch_size   = parameters.getint('FIBRE', 'steps_per_piece'),
+                compression       = arguments.compression,
+                compression_level = arguments.compression_level
+            )
 
         return
 

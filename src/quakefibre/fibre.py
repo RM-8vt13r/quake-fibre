@@ -352,7 +352,7 @@ class Fibre(ABC):
         return Jones_matrices
 
     def propagate_and_save(self,
-            dataset_signal: (nc.Dataset, str),
+            dataset_signals: (nc.Dataset, str, list),
             transmission_start_times: (float, np.ndarray) = 0,
             dataset_perturbations: (nc.Dataset, str, list) = [],
             groups_perturbations: (str, list, tuple) = [],
@@ -373,11 +373,11 @@ class Fibre(ABC):
         Allows spatially batched calls, loading one piece of fibre at a time to save memory.
 
         Inputs:
-        - dataset_signal [nc.Dataset, str]: Dataset with the signal to propagate through the channel, shape [R,B,S,P] with number of realisations R or R = 1, batch size B, sample count S and principal polarisations P = 2. Propagation results will overwrite this Dataset's contents.
+        - dataset_signals [nc.Dataset, str]: Dataset(s) with the signal(s) to propagate through the channel, shape [D,] where D is the number of datasets, each signal has shape [R,B,S,P] with number of realisations R or R = 1, batch size B, sample count S and principal polarisations P = 2. Propagation results will overwrite this Dataset's contents.
         - transmission_start_times [float, np.ndarray]: timestamp(s) at which the signal transmission(s) begins in s, relative to the start time of a perturbation. If not a float, shape [T,].
         - dataset_perturbations [nc.Dataset, str, list]: Model these perturbations during signal transmission, in order of appearance. Shape [P,], where P is the number of Perturbations. All birefringence scaling is applied before addition. nc.Datasets are used directly, strs are paths to .nc files.
-        - groups_perturbations [str, list, tuple]: For each element in dataset_perturbations, the name of the group in which the perturbation is stored.
-        - strain_multipliers [float, list]: Multiply perturbation strains with these values. If a scalar, all perturbation strains are multiplied by this value. If a list, tuple or array of shape [P,], each perturbation in perturbations is multiplied by the corresponding multiplier.
+        - groups_perturbations [str, list, tuple]: For each element in dataset_perturbations, the name of the group in which the perturbation is stored, shape [P,].
+        - strain_multipliers [float, list]: Multiply perturbation strains with these values. If a scalar, all perturbation strains are multiplied by this value. If a list, tuple or array of shape [D, P], each perturbation in perturbations is multiplied by the corresponding multiplier for the corresponding signal dataset.
         - step_start [int]: Index of the first fibre step to model. If None, defaults to 0.
         - step_stop [int]: Index of the first fibre step not to model. If None, defaults to self.step_path.edge_count
         - device [Device]: Device on which to run the simulation (Device.CPU or Device.CUDA)
@@ -388,7 +388,10 @@ class Fibre(ABC):
         - compression [str]: NetCDF4 compression algorithm to use
         - compression_level [int]: NetCDF4 compression strength to use (1 = fast, large file, 9 = slow, small file)
         """
-        assert isinstance(dataset_signal, (nc.Dataset, str)), f"dataset_signal must be a Dataset or str, but was a {type(dataset_signal)}"
+        if not isinstance(dataset_signals, (list, tuple)):
+            dataset_signals = [dataset_signals]
+        for dataset_index, dataset_signal in enumerate(dataset_signals):
+            assert isinstance(dataset_signal, (nc.Dataset, str)), f"dataset_signals must contain Datasets or strs, but contained a {type(dataset_signal)} at index {dataset_index}"
 
         if not isinstance(dataset_perturbations, (list, tuple)):
             dataset_perturbations = [perturbations]
@@ -403,75 +406,84 @@ class Fibre(ABC):
         assert len(groups_perturbations) == len(dataset_perturbations), f"dataset_perturbations and groups_perturbations must have equal lengths, but had lengths {len(dataset_perturbations)} and {len(groups_perturbations)}"
 
         if not isinstance(strain_multipliers, (list, tuple, np.ndarray, cp.ndarray)):
-            strain_multipliers = np.array([strain_multipliers] * len(dataset_perturbations))
-        assert len(strain_multipliers) == len(dataset_perturbations), f"strain_multipliers and dataset_perturbations must have the same lengths, but had lengths {len(strain_multipliers)} and {len(dataset_perturbations)}"
-        for strain_multiplier_index, strain_multiplier in enumerate(strain_multipliers):
-            assert isinstance(strain_multiplier, (int, np.integer, float, np.floating)), f"strain_multipliers must contain floats, but index {strain_multiplier_index} contained a {type(strain_multiplier)}"
+            strain_multipliers = [strain_multipliers] * len(dataset_signals)
+        assert len(strain_multipliers) == len(dataset_signals), f"strain_multipliers and dataset_signals must have the same lengths, but had lengths {len(strain_multipliers)} and {len(dataset_signals)}"
+        for signal_index, signal_strain_multiplier in enumerate(strain_multipliers):
+            if not isinstance(signal_strain_multiplier, (list, tuple, np.ndarray, cp.ndarray)):
+                strain_multipliers[dataset_index] = [signal_strain_multiplier] * len(dataset_perturbations)
+            assert len(signal_strain_multiplier) == len(dataset_perturbations), f"All elements of strain_multipliers must have the same length as dataset_perturbations but the strain_multiplier at index {dataset_index} had length {len(signal_strain_multiplier)} whereas dataset_perturbations has length {len(dataset_perturbations)}"
+            for strain_multiplier_index, strain_multiplier in enumerate(signal_strain_multiplier):
+                assert isinstance(strain_multiplier, (int, np.integer, float, np.floating)), f"strain_multipliers must contain floats, but index {signal_index}, {strain_multiplier_index} contained a {type(strain_multiplier)}"
 
         logger.info("Starting signal propagation")
 
         transmission_start_times = transmission_start_times.copy()
         
-        dataset_path, dataset = get_dataset(dataset_signal, 'r', timeout_initial, timeout_maximum)
-        signal = None
-
+        signals = [None] * len(datasets)
         start_time = time.time()
+
         piece_count = int(np.ceil(self.step_path.edge_count / step_batch_size))
         for piece_index in range(piece_count):
-            # Indices of the fibre steps in this piece
-            piece_step_start = piece_index * step_batch_size
-            piece_step_stop  = min(piece_step_start + step_batch_size, self.step_path.edge_count)
+            for signal_index, dataset_signal in enumerate(dataset_signals):
+                signal = signals[signal_index]
 
-            # Check if the Signal was already propagated through this piece
-            if signal is None:
-                if 'step_stop' not in dataset.ncattrs() or ('step_stop' in dataset.ncattrs() and dataset.getncattr('step_stop') >= piece_step_start and dataset.getncattr('step_stop') < piece_step_stop):
-                    if 'step_stop' in dataset.ncattrs():
-                        piece_step_start = dataset.getncattr('step_stop')
+                # Indices of the fibre steps in this piece
+                piece_step_start = piece_index * step_batch_size
+                piece_step_stop  = min(piece_step_start + step_batch_size, self.step_path.edge_count)
+
+                # Check if the Signal was already propagated through this piece
+                if signal is None:
+                    dataset_path, dataset = get_dataset(dataset_signal, 'r', timeout_initial, timeout_maximum)
+                    if 'step_stop' not in dataset.ncattrs() or ('step_stop' in dataset.ncattrs() and dataset.getncattr('step_stop') >= piece_step_start and dataset.getncattr('step_stop') < piece_step_stop):
+                        if 'step_stop' in dataset.ncattrs():
+                            piece_step_start = dataset.getncattr('step_stop')
+                        
+                        logger.info(f"Propagating signal {signal_index + 1} of {len(dataset_signals)} from fibre step {piece_step_start + 1} of {self.step_path.edge_count}")
+                        logger.info(f"Loading input signal from dataset {signal_index + 1} of {len(dataset_signals)}")
+                        signal = Signal.load(dataset)
+                        if dataset_path:
+                            dataset.close()
                     
-                    logger.info(f"Propagating signal from fibre step {piece_step_start + 1} of {self.step_path.edge_count}")
-                    signal = Signal.load(dataset)
+                    else:
+                        logger.info(f"Signal {signal_index + 1} of {len(dataset_signals)} was already propagated through fibre steps {piece_step_start + 1}-{piece_step_stop}, skipping..")
+                        transmission_start_times += self.step_path[piece_step_start:piece_step_stop].length / self.group_velocity(dataset.getncattr('carrier_wavelength'))
+                        continue
+
+                # Path of this fibre piece
+                piece_step_path  = self.step_path[piece_step_start:piece_step_stop]
+
+                # Load and scale perturbations
+                logger.info(f"Loading and interpolating perturbations for signal {signal_index + 1} of {len(dataset_signals)}")
+                piece_perturbations = []
+                for perturbation_index, (dataset_perturbation, group_perturbation) in enumerate(zip(dataset_perturbations, groups_perturbations)):
+                    dataset_path, dataset   = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
+                    perturbation_path       = Path.load(dataset.groups[group_perturbation].groups['path'])
+                    perturbation_step_start = np.argwhere(perturbation_path.positions <= self.step_path.positions[piece_step_start])[-1, 0]
+                    perturbation_step_stop  = np.argwhere(perturbation_path.positions >  self.step_path.positions[piece_step_stop] - 1)[0, 0] + 1
+                    piece_perturbations.append(Perturbation.load(dataset.groups[group_perturbation], perturbation_step_start, perturbation_step_stop).interpolated(piece_step_path))
                     if dataset_path:
                         dataset.close()
-                
-                else:
-                    logger.info(f"Signal was already propagated through fibre steps {piece_step_start + 1}-{piece_step_stop}, skipping..")
-                    transmission_start_times += self.step_path[piece_step_start:piece_step_stop].length / self.group_velocity(dataset.getncattr('carrier_wavelength'))
-                    continue
 
-            # Path of this fibre piece
-            piece_step_path  = self.step_path[piece_step_start:piece_step_stop]
+                    piece_perturbations[perturbation_index] = piece_perturbations[perturbation_index].interpolated(piece_step_path)
+                    piece_perturbations[perturbation_index].strains = piece_perturbations[perturbation_index].strains * strain_multipliers[signal_index][perturbation_index]
 
-            # Load and scale perturbations
-            piece_perturbations = []
-            for perturbation_index, (dataset_perturbation, group_perturbation, strain_multiplier) in enumerate(zip(dataset_perturbations, groups_perturbations, strain_multipliers)):
-                dataset_path, dataset   = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
-                perturbation_path       = Path.load(dataset.groups[group_perturbation].groups['path'])
-                perturbation_step_start = np.argwhere(perturbation_path.positions <= self.step_path.positions[piece_step_start])[-1, 0]
-                perturbation_step_stop  = np.argwhere(perturbation_path.positions >  self.step_path.positions[piece_step_stop] - 1)[0, 0] + 1
-                piece_perturbations.append(Perturbation.load(dataset.groups[group_perturbation], perturbation_step_start, perturbation_step_stop).interpolated(piece_step_path))
-                if dataset_path:
-                    dataset.close()
+                # Propagate through this piece
+                logger.info(f"Propagating through fibre steps {piece_step_start + 1}-{piece_step_stop} of {self.step_path.edge_count}")
+                signal.to_device(device)
+                signal = self.propagate(signal, transmission_start_times, piece_perturbations, piece_step_start, piece_step_stop)
+                signal.to_device(Device.CPU) # We have to return to CPU to save the intermediate result
 
-                piece_perturbations[perturbation_index] = piece_perturbations[perturbation_index].interpolated(piece_step_path)
-                piece_perturbations[perturbation_index].strains = piece_perturbations[perturbation_index].strains * strain_multipliers[perturbation_index]
+                # In the next piece, the transmission will start slightly later due to the finite speed of light
+                transmission_start_times += piece_step_path.length / self.group_velocity(signal.carrier_wavelength)
 
-            # Propagate through this piece
-            logger.info(f"Propagating through fibre steps {piece_step_start + 1}-{piece_step_stop} of {self.step_path.edge_count}")
-            signal.to_device(device)
-            signal = self.propagate(signal, transmission_start_times, piece_perturbations, piece_step_start, piece_step_stop)
-            signal.to_device(Device.CPU) # We have to return to CPU to save the intermediate result
-
-            # In the next piece, the transmission will start slightly later due to the finite speed of light
-            transmission_start_times += piece_step_path.length / self.group_velocity(signal.carrier_wavelength)
-
-            # Save stuff
-            if save_intermediate or piece_index == piece_count - 1:
-                logger.info("Saving intermediate propagation result")
-                dataset_path, dataset = get_dataset(dataset_signal, 'a', timeout_initial, timeout_maximum)
-                signal.save(dataset, allow_attribute_overwrite = True, compression = compression, compression_level = compression_level)
-                create_attributes(dataset, 'step_stop', piece_step_stop, allow_overwrite = True)
-                if dataset_path:
-                    dataset.close()
+                # Save stuff
+                if save_intermediate or piece_index == piece_count - 1:
+                    logger.info(f"Saving intermediate propagation result for signal {signal_index + 1} of {len(dataset_signals)}")
+                    dataset_path, dataset = get_dataset(dataset_signal, 'a', timeout_initial, timeout_maximum)
+                    signal.save(dataset, allow_attribute_overwrite = True, compression = compression, compression_level = compression_level)
+                    create_attributes(dataset, 'step_stop', piece_step_stop, allow_overwrite = True)
+                    if dataset_path:
+                        dataset.close()
 
             elapsed_time = time.time() - start_time
             remaining_time = elapsed_time / (piece_index + 1) * (piece_count - (piece_index + 1))
