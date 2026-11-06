@@ -228,16 +228,18 @@ class Fibre(ABC):
         Outputs:
         - [Signal]: the output signal or transposed Jones matrix, same shape as signal
         """
-        if step_start is not None:
-            assert isinstance(step_start, (int, np.integer)), f"step_start must be an int, but was a {type(step_start)}"
-            assert step_start >= 0, f"step_start must be >= 0, but was {step_start}"
-            assert step_start < self.step_path.edge_count, f"step_start must be < self.step_path.edge_count ({self.step_path.edge_count}), but was {step_start}"
+        if step_start is None:
+            step_start = 0
+        assert isinstance(step_start, (int, np.integer)), f"step_start must be an int, but was a {type(step_start)}"
+        assert step_start >= 0, f"step_start must be >= 0, but was {step_start}"
+        assert step_start < self.step_path.edge_count, f"step_start must be < self.step_path.edge_count ({self.step_path.edge_count}), but was {step_start}"
 
-        if step_stop is not None:
-            assert isinstance(step_stop, (int, np.integer)), f"step_stop must be an int, but was a {type(step_stop)}"
-            assert step_start is None or step_stop > step_start, f"step_stop must be > step_start ({step_start}), but was {step_stop}"
-            if step_stop > self.step_path.edge_count:
-                logger.warning(f"step_stop {step_stop} is larger than the number of fibre steps {self.step_path.edge_count}")
+        if step_stop is None:
+            step_stop = self.step_path.edge_count
+        assert isinstance(step_stop, (int, np.integer)), f"step_stop must be an int, but was a {type(step_stop)}"
+        assert step_start is None or step_stop > step_start, f"step_stop must be > step_start ({step_start}), but was {step_stop}"
+        if step_stop > self.step_path.edge_count:
+            logger.warning(f"step_stop {step_stop} is larger than the number of fibre steps {self.step_path.edge_count}")
 
         signal                   = self._prepare_signal(signal)
         transmission_start_times = self._prepare_transmission_start_times(signal, transmission_start_times)
@@ -261,7 +263,7 @@ class Fibre(ABC):
             if self.polarisation_mode_dispersion != 0.:
                 if len(perturbations):
                     perturbations_sample_masks, perturbations_sample_indices = self._step_perturbations_indices(signal, perturbations, transmission_start_times, step_centre_position, group_velocity)
-                    birefringence_quantities = self._perturb_birefringence_quantities(signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, *birefringence_quantities)
+                    birefringence_quantities = self._perturb_birefringence_quantities(signal, step_index + step_start, perturbations, perturbations_sample_masks, perturbations_sample_indices, *birefringence_quantities)
                 
                 signal = self._prepare_birefringence(signal, *birefringence_quantities)
                 linear_exponent = self._apply_half_birefringence(linear_exponent, signal, *birefringence_quantities)
@@ -543,7 +545,7 @@ class Fibre(ABC):
         transmission_start_times = signal.invite_array(transmission_start_times)
 
         assert len(transmission_start_times.shape) == 1, f"transmission_start_times must have shape [T,], but had shape {transmission_start_times.shape}"
-        if len(transmission_start_times > 1):
+        if len(transmission_start_times) > 1:
             assert signal.shape[1] in (1, len(transmission_start_times)), f"If transmission_start_times has shape [T > 1,] signal must have batch size 1 or T ({len(transmission_start_times)}), but this was {signal.shape[1]}"
         
         return transmission_start_times
@@ -588,8 +590,8 @@ class Fibre(ABC):
 
     def _step_perturbations_indices(self, signal, perturbations, transmission_start_times, step_centre_position, group_velocity):
         perturbations_sample_times      = transmission_start_times + step_centre_position / group_velocity # [B,]
-        perturbations_sample_masks      = signal.xp.zeros(shape = (len(perturbations), len(perturbations_sample_times)), dtype = bool) # [P, B]
-        perturbations_sample_indices    = signal.xp.zeros_like(perturbations_sample_masks, dtype = int) # [P, B]
+        perturbations_sample_masks      = signal.xp.empty(shape = (len(perturbations), len(perturbations_sample_times)), dtype = bool) # [P, B]
+        perturbations_sample_indices    = signal.xp.empty(shape = perturbations_sample_masks.shape, dtype = int) # [P, B]
         for index, perturbation in enumerate(perturbations):
             perturbations_sample_masks[index]   = (perturbations_sample_times >= perturbation.start_time) & (perturbations_sample_times < perturbation.start_time + perturbation.duration)
             perturbations_sample_indices[index] = signal.xp.floor((perturbations_sample_times - perturbation.start_time) * perturbation.sample_rate).astype(int)

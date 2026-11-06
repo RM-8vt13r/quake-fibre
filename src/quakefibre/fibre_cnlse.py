@@ -75,8 +75,8 @@ class FibreCNLSE(Fibre):
     @override
     def _perturb_birefringence_quantities(self, signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, differential_group_delay, differential_phase_shift, major_rotation_matrix):
         for perturbation, perturbation_sample_mask, perturbation_sample_indices in zip(perturbations, perturbations_sample_masks, perturbations_sample_indices):
+            birefringence_components = signal.xp.stack((differential_group_delay, differential_phase_shift), axis = 0) # [2, R, 1, 1]
             if perturbation.strains is not None:
-                birefringence_components = signal.xp.stack((differential_group_delay, differential_phase_shift), axis = 0) # [2, R, 1, 1]
                 strains_multiplier = signal.xp.ones(shape = (1, 1, perturbation_sample_mask.shape[0], 1), dtype = float)
                 strains_multiplier[0, 0, perturbation_sample_mask, 0] = strains_multiplier[0, 0, perturbation_sample_mask, 0] * 1.0 + self.photoelasticity * perturbation.strains[step_index, perturbation_sample_indices[perturbation_sample_mask]]
                 birefringence_components = birefringence_components * strains_multiplier
