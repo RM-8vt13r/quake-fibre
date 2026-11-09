@@ -426,6 +426,8 @@ class Fibre(ABC):
 
         piece_count = int(np.ceil(self.step_path.edge_count / step_batch_size))
         for piece_index in range(piece_count):
+            piece_start_time = time.time()
+
             for signal_index, dataset_signal in enumerate(dataset_signals):
                 signal = signals[signal_index]
 
@@ -487,8 +489,11 @@ class Fibre(ABC):
                     if dataset_path:
                         dataset.close()
 
-            elapsed_time = time.time() - start_time
-            remaining_time = elapsed_time / (piece_index + 1) * (piece_count - (piece_index + 1))
+            piece_end_time     = time.time()
+            elapsed_time       = piece_end_time - start_time
+            piece_elapsed_time = piece_end_time - piece_start_time
+            # remaining_time = elapsed_time / (piece_index + 1) * (piece_count - (piece_index + 1))
+            remaining_time     = piece_elapsed_time * (piece_count - (piece_index + 1))
             logger.info(f"Evaluated {piece_index + 1} of {piece_count} fibre pieces in {round(elapsed_time / 60, 1)} minutes ({round(elapsed_time / 3600, 1)} hours), an estimated {round(remaining_time / 60, 1)} minutes ({round(remaining_time / 3600, 1)} hours) remain")
         
         logger.info("Propagation finished and saved")
