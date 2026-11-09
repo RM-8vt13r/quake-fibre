@@ -421,7 +421,7 @@ class Fibre(ABC):
 
         transmission_start_times = transmission_start_times.copy()
         
-        signals = [None] * len(datasets)
+        signals = [None] * len(dataset_signals)
         start_time = time.time()
 
         piece_count = int(np.ceil(self.step_path.edge_count / step_batch_size))
