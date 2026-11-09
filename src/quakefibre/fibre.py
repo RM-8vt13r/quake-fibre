@@ -263,7 +263,7 @@ class Fibre(ABC):
             if self.polarisation_mode_dispersion != 0.:
                 if len(perturbations):
                     perturbations_sample_masks, perturbations_sample_indices = self._step_perturbations_indices(signal, perturbations, transmission_start_times, step_centre_position, group_velocity)
-                    birefringence_quantities = self._perturb_birefringence_quantities(signal, step_index + step_start, perturbations, perturbations_sample_masks, perturbations_sample_indices, *birefringence_quantities)
+                    birefringence_quantities = self._perturb_birefringence_quantities(signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, *birefringence_quantities)
                 
                 signal = self._prepare_birefringence(signal, *birefringence_quantities)
                 linear_exponent = self._apply_half_birefringence(linear_exponent, signal, *birefringence_quantities)
