@@ -132,6 +132,7 @@ def test_fibre_propagation():
         channel._polarisation_mode_dispersion = parameters.getfloat('FIBRE', 'polarisation_mode_dispersion')
 
         # Test chromatic dispersion, nonlinearity, and polarisation-dependent loss..
+        
 
         # Tests CUDA implementation
         if 'cupy' not in sys.modules: continue

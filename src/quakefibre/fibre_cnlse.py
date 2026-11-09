@@ -44,17 +44,13 @@ class FibreCNLSE(Fibre):
         Initialise random birefringences and major birefringence angles for the split-step method using the random modulus model (a Langevin process).
         """
         # Initialise differential phase shift and major birefringence angles jointly
-        # first_phase_x = 2 * np.pi / self.beat_length * self.step_path.lengths[0]
         noise_x = np.random.default_rng().normal(size = (self.step_path.edge_count, self.realisation_count))
         phase_steps_x = np.sqrt(2 * np.pi ** 2 * (np.exp(2 * self.step_path.lengths / self.correlation_length) - 1) * self.step_path.lengths ** 2 / self.beat_length ** 2)[:, None] * noise_x
-        # phase_steps_x = np.concatenate([np.full(fill_value = first_phase_x, shape = (1, self.realisation_count)), phase_steps_x], axis = 0)
         phases_x = np.cumsum(phase_steps_x, axis = 0)
         phases_x[1:] = phases_x[1:] / np.exp(self.step_path.lengths[1:] / self.correlation_length)[:, None]
 
-        # first_phase_y = 0
         noise_y = np.random.default_rng().normal(size = (self.step_path.edge_count, self.realisation_count))
         phase_steps_y = np.sqrt(2 * np.pi ** 2 * (np.exp(2 * self.step_path.lengths / self.correlation_length) - 1) * self.step_path.lengths ** 2 / self.beat_length ** 2)[:, None] * noise_y
-        # phase_steps_y = np.concatenate([np.full(fill_value = first_phase_y, shape = (1, self.realisation_count)), phase_steps_y], axis = 0)
         phases_y = np.cumsum(phase_steps_y, axis = 0)
         phases_y[1:] = phases_y[1:] / np.exp(self.step_path.lengths[1:] / self.correlation_length)[:, None]
 
@@ -119,64 +115,27 @@ class FibreCNLSE(Fibre):
         signal = self._rotate_major_axes(signal, major_rotation_matrix)
         return signal
 
-    def _rotate_major_axes(self, signal, major_rotation_matrix):
-        signal.samples_frequency = signal.xp.einsum( # [R, 1, 2, 2] @ [R, B, S, 2] = [R, B, S, 2]
-                'rbpq,rbsq->rbsp',
-                major_rotation_matrix, # Multiply with the transposed rotation matrix, such that we effectively rotate the axes and not the signal
-                signal.samples_frequency,
-                optimize = True
-            )
+    @override
+    def _apply_nonlinearity(self, signal, step_length):
+        # logger.error("Fibre nonlinearity is an ad-hoc implementation and cannot be assumed to be correct")
+
+        signal_power = signal.xp.linalg.norm(signal.samples_time, axis = -1)[:, :, :, None, None] ** 2
+
+        signal_rotator = -1/3 * signal.xp.einsum(
+            'rbsp,pq,rbsq->rbs',
+            signal.samples_time.conjugate(),
+            PAULI_3 if signal.device == Device.CPU else PAULI_3_CUDA,
+            signal.samples_time,
+            optimize = True
+        )[:, :, :, None, None] * -(PAULI_3 if signal.device == Device.CPU else PAULI_3_CUDA) # -PAULI_3 takes the tranpose, which makes einsum more efficient later
+        
+        nonlinearity_operator = signal.xp.exp(1j * self.nonlinearity * (signal_power + signal_rotator) * step_length) # Eq. 2 in Marcuse et al. (1997), Eq. 5 in Menyuk et al. (1987). ??? kerr parameter is halved in Menyuk et al. but not in Marcuse et al.?
+        
+        signal.samples_time = signal.xp.einsum(
+            'rbsqp,rbsq->rbsp',
+            nonlinearity_operator, # Remember, this is already transposed
+            signal.samples_time,
+            optimize = True
+        )
+
         return signal
-
-    @override
-    def save(self, dataset: nc.Dataset, step_start: int = None, realisation_start: int = None, allow_attribute_overwrite: bool = False, compression: str = 'zlib', compression_level: int = 4) -> nc.Dataset:
-        dataset = super().save(dataset, step_start, realisation_start, allow_attribute_overwrite, compression, compression_level)
-        create_variables(dataset, ('differential_phase_shifts', 'major_angles'), 'f4', dataset.variables['differential_group_delays'].dimensions, compression, compression_level)
-        write_variable(dataset, 'differential_phase_shifts', self.differential_phase_shifts, {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start})
-        write_variable(dataset, 'major_angles', self.major_angles, {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start})
-        dataset.sync()
-        return dataset
-
-    @override
-    @classmethod
-    def load(cls, dataset: nc.Dataset, step_start: int = None, step_stop: int = None, realisation_start: int = None, realisation_stop: int = None):
-        fibre = super(FibreCNLSE, cls).load(dataset, step_start, step_stop, realisation_start, realisation_stop)
-        fibre.differential_phase_shifts = np.array(read_variable(dataset, 'differential_phase_shifts', {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start}, {Dimension.STEPS.name: step_stop, Dimension.REALISATIONS.name: realisation_stop}))
-        fibre.major_angles              = np.array(read_variable(dataset, 'major_angles', {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start}, {Dimension.STEPS.name: step_stop, Dimension.REALISATIONS.name: realisation_stop}))
-        return fibre
-
-    @override
-    def __eq__(self, other) -> bool:
-        return super().__eq__(other) and \
-            np.allclose(self._differential_phase_shifts, other._differential_phase_shifts) and \
-            np.allclose(self._major_angles, other._major_angles)
-
-    @property
-    def differential_phase_shifts(self) -> np.ndarray:
-        """
-        [np.ndarray], dtype [float] local differential phase shift between the major polarisation axes per step in radians. Shape [S, R] where S is the number of fibre steps and R the number of realisations.
-        """
-        return self._differential_phase_shifts
-
-    @differential_phase_shifts.setter
-    def differential_phase_shifts(self, value) -> None:
-        assert isinstance(value, np.ndarray), f"New differential_phase_shifts value must be type np.ndarray, but was a {type(value)}"
-        assert np.issubdtype(value.dtype, np.floating) or np.issubdtype(value.dtype, np.integer), f"New differential_phase_shifts array must contain values of type float, but contained {value.dtype}"
-        assert value.shape == (self.step_path.edge_count, self.realisation_count), f"New differential_phase_shifts array must have shape (self.step_path.edge_count ({self.step_path.edge_count}), self.realisation_count ({self.realisation_count})), but had shape {value.shape}"
-        # assert np.all((value >= -np.pi) & (value < np.pi)), f"New differential_phase_shifts array must have values between -pi and pi"
-        self._differential_phase_shifts = value.copy().astype(float)
-
-    @property
-    def major_angles(self) -> np.ndarray:
-        """
-        [np.ndarray], dtype [float] orientation of the major axes of birefringence per step in radians. Shape [S, R] where S is the number of fibre steps and R the number of realisations.
-        """
-        return self._major_angles
-
-    @major_angles.setter
-    def major_angles(self, value) -> None:
-        assert isinstance(value, np.ndarray), f"New major_angles value must be type np.ndarray, but was a {type(value)}"
-        assert np.issubdtype(value.dtype, np.floating) or np.issubdtype(value.dtype, np.integer), f"New major_angles array must contain values of type float, but contained {value.dtype}"
-        assert value.shape == (self.step_path.edge_count, self.realisation_count), f"New major_angles array must have shape (self.step_path.edge_count ({self.step_path.edge_count}), self.realisation_count ({self.realisation_count})), but had shape {value.shape}"
-        # assert np.all((value >= -np.pi) & (value < np.pi)), f"New step_major_angles array must have values between -pi and pi"
-        self._major_angles = value.copy().astype(float)
