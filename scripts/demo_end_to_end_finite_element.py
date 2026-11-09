@@ -268,7 +268,7 @@ def propagate_signal(strains, model, configuration):
                 transmission_start_times,
                 strains,
                 strain_names,
-                zip(*multipliers),
+                list(zip(*multipliers)),
                 device = Device.CUDA if 'GPU' in arguments else Device.CPU,
                 timeout_initial   = arguments.timeout_initial,
                 timeout_maximum   = arguments.timeout_maximum,
