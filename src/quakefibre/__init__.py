@@ -26,7 +26,7 @@ def _setup_cuda_local_path():
 _setup_cuda_local_path()
 del _setup_cuda_local_path
 
-from .constants import Domain, Device, Dimension, Gain, PAULI_1, PAULI_2, PAULI_3, PAULI_VECTOR
+from .constants import Domain, Device, Dimension, Gain, PropagationModel, PAULI_1, PAULI_2, PAULI_3, PAULI_VECTOR
 try:
     from .constants import PAULI_1_CUDA, PAULI_2_CUDA, PAULI_3_CUDA, PAULI_VECTOR_CUDA
 except:

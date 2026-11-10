@@ -10,7 +10,7 @@ import sys
 import time
 import logging
 
-from quakefibre import FibreCNLSE, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension, get_dataset
+from quakefibre import FibreCNLSE, FibreCoarseStep, Earthquake, Transceiver, Device, Perturbation, Signal, Dimension, get_dataset, PropagationModel
 
 import numpy as np
 try:
@@ -159,12 +159,17 @@ def create_simulator(configuration):
 
     transceiver = Transceiver(parameters)
     
+    propagation_model = PropagationModel[parameters.get('FIBRE', 'propagation_model')]
     write_fibre = 'fibre' in arguments and (arguments.overwrite_fibre or not os.path.isfile(arguments.fibre))
     if 'fibre' in arguments and not write_fibre:
         with nc.Dataset(arguments.fibre, 'r') as fibre_dataset:
-            fibre = FibreCNLSE.load(fibre_dataset)
+            match propagation_model:
+                case PropagationModel.FINE:   fibre = FibreCNLSE.load(fibre_dataset)
+                case PropagationModel.COARSE: fibre = FibreCoarseStep.load(fibre_dataset)
     else:
-        fibre = FibreCNLSE(parameters, arguments.timeout_initial, arguments.timeout_maximum)
+        match propagation_model:
+            case PropagationModel.FINE:   fibre = FibreCNLSE(parameters, arguments.timeout_initial, arguments.timeout_maximum)
+            case PropagationModel.COARSE: fibre = FibreCoarseStep(parameters, arguments.timeout_initial, arguments.timeout_maximum)
         if write_fibre:
             logger.info("Saving fibre")
             with nc.Dataset(arguments.fibre, 'w') as fibre_dataset:

@@ -232,7 +232,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         - [Signal] signal containing fibre strain, shape [C-1, T, 1].
         """
         fibre_strains = Signal(
-            samples = np.diff(fibre_displacements.samples_time, axis = 0) / (path.lengths[:, None, None] * 1000),
+            samples = np.diff(fibre_displacements.samples_time, axis = 0) / (path.lengths[:, None, None] * 1e3),
             sample_rate = fibre_displacements.sample_rate
         )
 

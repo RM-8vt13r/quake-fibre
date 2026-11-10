@@ -47,6 +47,12 @@ Dimension = Enum('Dimension', [
     'COLUMNS'
 ])
 
+# Fibre propagation model
+PropagationModel = Enum('PropagationModel', [
+    'FINE',
+    'COARSE'
+])
+
 # Pauli spin matrices
 PAULI_1 = np.array([
     [1,  0],

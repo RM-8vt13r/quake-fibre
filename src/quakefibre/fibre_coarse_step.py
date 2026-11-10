@@ -26,11 +26,6 @@ class FibreCoarseStep(Fibre):
     External perturbations can be modelled as a change in differential phase or major birefringence axes orientations.
     """
     @override
-    def __init__(self, parameters: ConfigParser):
-        logger.error("FiberCoarseStep is an ad-hoc, untested implementation and cannot be assumed to be correct")
-        super().__init__(parameters)
-
-    @override
     def _init_birefringence_fixed(self):
         """
         Initialise fixed differential group delays for the coarse-step method.
