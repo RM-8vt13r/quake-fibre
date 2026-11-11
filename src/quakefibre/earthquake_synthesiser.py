@@ -2,6 +2,7 @@
 A class that requests synthetic earthquake-induced ground displacements along a path on the earth using Syngine.
 """
 from configparser import ConfigParser
+import os
 from requests import HTTPError, ConnectionError, Timeout
 import logging
 
