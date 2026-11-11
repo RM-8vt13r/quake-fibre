@@ -320,15 +320,16 @@ class EarthquakeSynthesiser(EarthquakeParameters):
         for batch_index, batch_vertex_start in enumerate(range(0, path.vertex_count, spatial_batch_size)):
             batch_vertex_stop = min(batch_vertex_start + spatial_batch_size, path.vertex_count)
 
-            dataset_path, dataset_object = get_dataset(dataset, 'r', timeout_initial, timeout_maximum)
+            if isinstance(dataset, nc.Dataset) or os.path.exists(dataset):
+                dataset_path, dataset_object = get_dataset(dataset, 'r', timeout_initial, timeout_maximum)
 
-            if 'samples_real' in dataset_object.variables and \
-                    dataset_object.variables['samples_real'].shape[0] >= batch_vertex_stop:
-                logger.info(f"Local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))} already on disk, skipping this request")
-                continue
+                if 'samples_real' in dataset_object.variables and \
+                        dataset_object.variables['samples_real'].shape[0] >= batch_vertex_stop:
+                    logger.info(f"Local seismogram batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))} already on disk, skipping this request")
+                    continue
 
-            if dataset_path:
-                dataset_object.close()
+                if dataset_path:
+                    dataset_object.close()
 
             logger.info(f"Requesting local seismograms at coordinates {batch_vertex_start + 1}-{batch_vertex_stop} (batch {batch_index + 1} of {int(np.ceil(path.vertex_count / spatial_batch_size))})")
             local_seismograms_batch = self.request_local_seismograms(
