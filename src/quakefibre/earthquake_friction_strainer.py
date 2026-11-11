@@ -153,21 +153,21 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
             assert fibre_state_initial.shape == (path.vertex_count, 1, 4), f"fibre_state_initial must have shape [C ({path.vertex_count}), 1, D (4)], but had shape {fibre_state_initial.shape}"
             fibre_state_winkler.samples_time[:, 1] = fibre_state_initial.samples_time[:, 0]
 
-        area_times_density = np.dot(self.cable_areas, self.cable_densities)
-        area_times_youngs_modulus = np.dot(self.cable_areas, self.cable_youngs_moduli)
+        area_times_density = np.dot(self.cable_areas, self.cable_densities) # m2 * kg / m3 = kg / m
+        area_times_youngs_modulus = np.dot(self.cable_areas, self.cable_youngs_moduli) # m2 * Pa = N
         
         winkler_oversampling = int(round(projected_seismograms.sample_time / self.winkler_time_step))
         
         # The maximum bond force before plastic displacement
-        cable_diameter = np.sqrt(4 * np.sum(self.cable_areas) / np.pi)
-        bond_force_maximum = np.pi * cable_diameter * self.bond_adhesion_cohesion
+        cable_diameter = np.sqrt(4 * np.sum(self.cable_areas) / np.pi) # m
+        bond_force_maximum = np.pi * cable_diameter * self.bond_adhesion_cohesion # m * Pa = N / m
 
         # Build a matrix which calculates the acceleration vector from a displacement vector
         accelerator_diagonals = np.zeros(shape = (3, path.vertex_count - 2), dtype = float)
-        accelerator_diagonals[:, :]  =  2 / (path.lengths[:-1] + path.lengths[1:]) / 1e3 # [3, C - 2]
-        accelerator_diagonals[0, :] /=  path.lengths[:-1] * 1e3
-        accelerator_diagonals[1, :] *= -1 / (path.lengths[:-1] * 1e3) - 1 / (path.lengths[1:] * 1e3)
-        accelerator_diagonals[2, :] /=  path.lengths[1:] * 1e3
+        accelerator_diagonals[:, :]  =  2 / (path.lengths[:-1] + path.lengths[1:]) / 1e3 # [3, C - 2], 1 / m
+        accelerator_diagonals[0, :] /=  path.lengths[:-1] * 1e3 # 1 / m / m = 1 / m2
+        accelerator_diagonals[1, :] *= -1 / (path.lengths[:-1] * 1e3) - 1 / (path.lengths[1:] * 1e3) # 1 / m / m = 1 / m2
+        accelerator_diagonals[2, :] /=  path.lengths[1:] * 1e3 # 1 / m / m = 1 / m2
 
         # Initialise seismogram variables
         projected_seismogram = None
@@ -197,16 +197,16 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
                 projected_seismogram_derivative = (projected_seismogram_next - projected_seismogram) / self.winkler_time_step
                 
                 # Calculate the new plastic cable displacements
-                bond_forces = self.bond_stiffness * (projected_seismogram[1:-1] + fibre_state_winkler.samples_time[1:-1, 0, 1] - fibre_state_winkler.samples_time[1:-1, 0, 0])
+                bond_forces = self.bond_stiffness * (projected_seismogram[1:-1] + fibre_state_winkler.samples_time[1:-1, 0, 1] - fibre_state_winkler.samples_time[1:-1, 0, 0]) # Pa * m = N / m
                 fibre_state_winkler.samples_time[1:-1, 1, 1] = fibre_state_winkler.samples_time[1:-1, 0, 1] + self.winkler_time_step * (fibre_state_winkler.samples_time[1:-1, 0, 2] - projected_seismogram_derivative[1:-1]) * np.heaviside(np.abs(bond_forces) - bond_force_maximum, 1)
                 
                 # Calculate the new cable accelerations
-                fibre_state_winkler.samples_time[1:-1, 1, 3]  = self.bond_stiffness * (projected_seismogram_next[1:-1] + fibre_state_winkler.samples_time[1:-1, 1, 1] - fibre_state_winkler.samples_time[1:-1, 1, 0])
-                fibre_state_winkler.samples_time[1:-1, 1, 3] += area_times_youngs_modulus * (accelerator_diagonals[0] * fibre_state_winkler.samples_time[:-2, 1, 0] + accelerator_diagonals[1] * fibre_state_winkler.samples_time[1:-1, 1, 0] + accelerator_diagonals[2] * fibre_state_winkler.samples_time[2:, 1, 0])
-                fibre_state_winkler.samples_time[1:-1, 1, 3] /= area_times_density
+                fibre_state_winkler.samples_time[1:-1, 1, 3]  = self.bond_stiffness * (projected_seismogram_next[1:-1] + fibre_state_winkler.samples_time[1:-1, 1, 1] - fibre_state_winkler.samples_time[1:-1, 1, 0]) # Pa * m = N / m
+                fibre_state_winkler.samples_time[1:-1, 1, 3] += area_times_youngs_modulus * (accelerator_diagonals[0] * fibre_state_winkler.samples_time[:-2, 1, 0] + accelerator_diagonals[1] * fibre_state_winkler.samples_time[1:-1, 1, 0] + accelerator_diagonals[2] * fibre_state_winkler.samples_time[2:, 1, 0]) # N / m
+                fibre_state_winkler.samples_time[1:-1, 1, 3] /= area_times_density # m / s2
 
                 # Calculate the new cable velocities
-                fibre_state_winkler.samples_time[:, 1, 2] = fibre_state_winkler.samples_time[:, 0, 2] + self.winkler_time_step / 2 * np.sum(fibre_state_winkler.samples_time[:, :, 3], axis = 1)
+                fibre_state_winkler.samples_time[:, 1, 2] = fibre_state_winkler.samples_time[:, 0, 2] + self.winkler_time_step / 2 * np.sum(fibre_state_winkler.samples_time[:, :, 3], axis = 1) # m / s
 
                 # Check stability
                 assert not np.any(np.isinf(fibre_state_winkler.samples_time[:, 1])), f"Winkler foundation was unstable; try decreasing the configured Winkler time step. If you saved any results based on this current simulation, delete them; they are inaccurate."
@@ -486,7 +486,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
     @property
     def bond_adhesion_cohesion(self):
         """
-        [float] The adhesion between the ground and cable, multiplied by the cohesion in the ground.
+        [float] The adhesion between the ground and cable, multiplied by the cohesion in the ground, in Pa.
         """
         return self._bond_adhesion_cohesion
 
