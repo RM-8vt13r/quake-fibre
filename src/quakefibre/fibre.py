@@ -22,7 +22,7 @@ import obspy as op
 import refractiveindex
 
 from .constants import Device, Domain, Dimension, ModulusModel, Gain
-from .utilities import dB2linear, exponential_backoff
+from .utilities import dB2linear, exponential_backoff, rotation_matrix
 from .signal import Signal
 from .perturbation import Perturbation
 from .path import Path
