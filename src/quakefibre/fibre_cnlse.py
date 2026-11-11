@@ -2,7 +2,6 @@
 An optical fibre channel model base class for dual-polarisation transmission, based on the split-step method for the coupled nonlinear Schrödinger equation.
 """
 from typing import override
-import sys
 import logging
 
 import numpy as np
@@ -12,8 +11,7 @@ from .fibre import Fibre
 from .signal import Signal
 from .perturbation import Perturbation
 from .utilities import rotation_matrix
-from .constants import Device, Dimension
-from .dataset import create_variables, read_variable, write_variable
+from .constants import Device
 
 logger = logging.getLogger()
 

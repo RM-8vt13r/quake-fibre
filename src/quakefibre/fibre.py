@@ -753,7 +753,7 @@ class Fibre(ABC):
         - [nc.Dataset]: The Dataset
         """
         if self._path is not None:
-            dataset.createGroup('path')
+            create_groups(dataset, 'path')
             self.path.save(dataset.groups['path'])
 
         create_dimensions(dataset, (Dimension.STEPS.name, Dimension.REALISATIONS.name))

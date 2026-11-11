@@ -3,7 +3,6 @@ An optical fibre channel model base class for dual-polarisation transmission, ba
 """
 from typing import override
 import logging
-from configparser import ConfigParser
 
 import numpy as np
 import scipy as sp
@@ -11,9 +10,6 @@ import netCDF4 as nc
 
 from .fibre import Fibre
 from .signal import Signal
-from .perturbation import Perturbation
-from .constants import Device, Dimension, PAULI_VECTOR
-from .dataset import create_dimensions, create_variables, write_variable, read_variable
 
 logger = logging.getLogger()
 
