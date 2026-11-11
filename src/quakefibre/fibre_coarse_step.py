@@ -97,7 +97,9 @@ class FibreCoarseStep(Fibre):
         """
         signal = self._rotate_major_axes(signal, signal.xp.moveaxis(major_rotation_matrix, -2, -1))
         exponent = 0.5j * differential_phase_shift # [R, B, 1] * [F] = [R, B, F]. 0.25 because 1) we have two polarisations and 2) we apply only half the birefringence
-        signal.samples_frequency *= signal.xp.exp([exponent, -exponent])[None, None, None]
+        # signal.samples_frequency *= signal.xp.exp([exponent, -exponent])[None, None, None]
+        signal.samples_frequency[:, :, :, 0] *= signal.xp.exp(exponent)
+        signal.samples_frequency[:, :, :, 1] *= signal.xp.exp(-exponent)
         return signal
 
     @override
