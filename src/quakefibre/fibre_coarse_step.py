@@ -102,7 +102,7 @@ class FibreCoarseStep(Fibre):
 
     @override
     def _apply_nonlinearity(self, signal, step_length):
-        signal_power = signal.xp.linalg.norm(signal.samples_time, axis = -1)[:, :, :, None, None] ** 2
+        signal_power = signal.xp.linalg.norm(signal.samples_time, axis = -1)[:, :, :, None] ** 2
         signal.samples_time = signal.samples_time * signal.xp.exp(1j * 8 / 9 * self.nonlinearity * step_length * signal_power)
         return signal
 

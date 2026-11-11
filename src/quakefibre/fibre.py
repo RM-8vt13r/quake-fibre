@@ -250,7 +250,7 @@ class Fibre(ABC):
         
         linear_exponent = signal.xp.zeros(shape = (self.realisation_count, max(len(transmission_start_times), signal.shape[1]), *signal.shape[2:]), dtype = complex) # [R, B, S, P]
 
-        for step_index, (step_length, step_gain_linear, step_centre_position, differential_group_delay, differential_phase_shift, major_rotation_matrices) in enumerate(steps_iterable):
+        for step_index, (step_length, step_gain_linear, step_centre_position, differential_group_delay, differential_phase_shift, major_rotation_matrix) in enumerate(steps_iterable):
             linear_exponent[:] = 0
 
             if self.chromatic_dispersion != 0.:
@@ -259,7 +259,7 @@ class Fibre(ABC):
             if self.polarisation_mode_dispersion != 0.:
                 if len(perturbations):
                     perturbations_sample_masks, perturbations_sample_indices = self._step_perturbations_indices(signal, perturbations, transmission_start_times, step_centre_position, group_velocity)
-                    differential_group_delay, differential_phase_shift, major_rotation_matrices = self._perturb_birefringence_quantities(signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, differential_group_delay, differential_phase_shift, major_rotation_matrices)
+                    differential_group_delay, differential_phase_shift, major_rotation_matrix = self._perturb_birefringence_quantities(signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, differential_group_delay, differential_phase_shift, major_rotation_matrix)
                 
                 signal = self._prepare_birefringence(signal, differential_group_delay, differential_phase_shift, major_rotation_matrix)
                 linear_exponent = self._apply_half_birefringence(linear_exponent, signal, differential_group_delay, differential_phase_shift, major_rotation_matrix)
@@ -718,7 +718,7 @@ class Fibre(ABC):
         Rotate the signal state of polarisation around Stokes parameter S3
         """
         signal.samples_frequency = signal.xp.einsum( # [R, 1, 2, 2] @ [R, B, S, 2] = [R, B, S, 2]
-                'rbpq,rbsq->rbsp',
+                'rbqp,rbsq->rbsp', # Note that 'qp' does a transpose
                 major_rotation_matrix, # Multiply with the transposed rotation matrix, such that we effectively rotate the axes and not the signal
                 signal.samples_frequency,
                 optimize = True
