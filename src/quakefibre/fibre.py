@@ -737,7 +737,6 @@ class Fibre(ABC):
         """
         return sp.constants.speed_of_light / self.material.get_refractive_index(carrier_wavelength) / 1000
 
-    @abstractmethod
     def save(self, dataset: nc.Dataset, step_start: int = None, realisation_start: int = None, allow_attribute_overwrite: bool = False, compression: str = 'zlib', compression_level: int = 4) -> nc.Dataset:
         """
         Save this Fibre (and its exact realisations) in a file as a netCDF4 Dataset
