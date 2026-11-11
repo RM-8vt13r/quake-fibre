@@ -61,7 +61,7 @@ class FibreCoarseStep(Fibre):
         # rotation_angles   = np.arccos(random_vectors[..., 0])
         # rotation_axes     = random_vectors[..., 1:] / np.sin(rotation_angles)[..., None]
         # self.scramblers   = sp.linalg.expm(-1j * rotation_angles[:, :, None, None] * np.einsum('sra,apq->srpq', rotation_axes, PAULI_VECTOR))
-        self.major_axis = np.random.default_rng().uniform(
+        self.major_angles = np.random.default_rng().uniform(
             low = -np.pi / 2,
             high = np.pi / 2,
             size = (self.step_path.edge_count, self.realisation_count)
@@ -105,3 +105,9 @@ class FibreCoarseStep(Fibre):
         signal_power = signal.xp.linalg.norm(signal.samples_time, axis = -1)[:, :, :, None, None] ** 2
         signal.samples_time = signal.samples_time * signal.xp.exp(1j * 8 / 9 * self.nonlinearity * step_length * signal_power)
         return signal
+
+    @override
+    @property
+    def propagation_model(self):
+        return PropagationModel.COARSE
+        

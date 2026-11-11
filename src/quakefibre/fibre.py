@@ -1101,3 +1101,15 @@ class Fibre(ABC):
     @modulus_model.setter
     def modulus_model(self, value):
         raise AttributeError("The fibre birefringence modulus model cannot be changed after instantiation")
+
+    @abstractmethod
+    @property
+    def propagation_model(self):
+        """
+        The PropagationModel (FINE or COARSE) associated with this Fibre
+        """
+        pass
+
+    @propagation_model.setter
+    def propagation_model(self, value):
+        raise AttributeError("The fibre propagation model cannot be changed")

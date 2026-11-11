@@ -139,3 +139,9 @@ class FibreCNLSE(Fibre):
         )
 
         return signal
+
+    @override
+    @property
+    def propagation_model(self):
+        return PropagationModel.FINE
+        
