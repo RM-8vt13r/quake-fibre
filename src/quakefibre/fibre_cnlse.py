@@ -60,43 +60,6 @@ class FibreCNLSE(Fibre):
         self.differential_group_delays = np.sqrt(self.polarisation_mode_dispersion ** 2 * self.step_path.lengths ** 3 / (2 * self.correlation_length ** 2 * (np.exp(-self.step_path.lengths / self.correlation_length) + self.step_path.lengths / self.correlation_length - 1)))[:, None] * noise
 
     @override
-    def _prepare_steps_iterable_arrays(self, signal, step_start, step_stop):
-        super_iterable_arrays = super()._prepare_steps_iterable_arrays(signal, step_start, step_stop)
-        differential_phase_shifts = signal.invite_array(self.differential_phase_shifts[step_start:step_stop, :, None, None]) # [K, R, 1, 1]
-        major_rotation_matrices   = signal.invite_array(rotation_matrix(self.major_angles[step_start:step_stop, :, None])) # [K, R, 1, 2, 2]
-        return (*super_iterable_arrays, differential_phase_shifts, major_rotation_matrices)
-
-    @override
-    def _perturb_birefringence_quantities(self, signal, step_index, perturbations, perturbations_sample_masks, perturbations_sample_indices, differential_group_delay, differential_phase_shift, major_rotation_matrix):
-        for perturbation, perturbation_sample_mask, perturbation_sample_indices in zip(perturbations, perturbations_sample_masks, perturbations_sample_indices):
-            birefringence_components = signal.xp.stack((differential_group_delay, differential_phase_shift), axis = 0) # [2, R, 1, 1]
-            if perturbation.strains is not None:
-                strains_multiplier = signal.xp.ones(shape = (1, 1, perturbation_sample_mask.shape[0], 1), dtype = float)
-                strains_multiplier[0, 0, perturbation_sample_mask, 0] = strains_multiplier[0, 0, perturbation_sample_mask, 0] * 1.0 + self.photoelasticity * perturbation.strains[step_index, perturbation_sample_indices[perturbation_sample_mask]]
-                birefringence_components = birefringence_components * strains_multiplier
-                # birefringence_components = birefringence_components * signal.xp.where( # [2, R, 1, 1] * [1, 1, B, 1] = [2, R, B, 1]
-                #         perturbation_sample_mask,
-                #         1.0 + self.photoelasticity * perturbation.strains[step_index, perturbation_sample_indices],
-                #         1.0
-                #     )[None, None, :, None]
-
-            if perturbation.twists is not None:
-                perturbing_rotation_matrix = signal.xp.where(
-                        perturbation_sample_mask,
-                        rotation_matrix(perturbation.twists[step_index, perturbation_sample_indices]),
-                        0.0
-                    )[None]
-
-                major_rotation_matrix = signal.xp.einsum( # [R, 1, 2, 2] @ [1, B, 2, 2] = [R, B, 2, 2]
-                    "rbpq,rbsq->rbsp",
-                    major_rotation_matrix,
-                    perturbing_rotation_matrix,
-                    optimize = True
-                )
-
-        return *birefringence_components, major_rotation_matrix
-
-    @override
     def _prepare_birefringence(self, signal, differential_group_delay, differential_phase_shift, major_rotation_matrix):
         signal = self._rotate_major_axes(signal, signal.xp.moveaxis(major_rotation_matrix, -2, -1))
         return signal
