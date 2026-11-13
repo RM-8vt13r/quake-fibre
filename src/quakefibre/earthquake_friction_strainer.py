@@ -70,20 +70,31 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         Outputs:
         - [Signal] signal containing ground displacement in m projected onto the path, shape [C, T, 1].
         """
-        # Precompute trigonometric functions
-        sin_long = np.sin(deg2rad(path.longitudes))
-        sin_lat  = np.sin(deg2rad(path.latitudes))
-        sin_long_diff = np.sin(np.diff(deg2rad(path.longitudes)))
-        cos_long = np.cos(deg2rad(path.longitudes))
-        cos_lat  = np.cos(deg2rad(path.latitudes))
-        cos_long_diff = np.cos(np.diff(deg2rad(path.longitudes)))
+        # # Precompute trigonometric functions
+        # sin_long = np.sin(deg2rad(path.longitudes))
+        # sin_lat  = np.sin(deg2rad(path.latitudes))
+        # sin_long_diff = np.sin(np.diff(deg2rad(path.longitudes)))
+        # cos_long = np.cos(deg2rad(path.longitudes))
+        # cos_lat  = np.cos(deg2rad(path.latitudes))
+        # cos_long_diff = np.cos(np.diff(deg2rad(path.longitudes)))
+
+        # # At each vertex V, express the cable direction in the local longitude, latitude basis, averaging the directions to its neighbours
+        # vertex_directions = np.zeros(shape = (path.vertex_count, 2)) # [C (vertices), 2 (long/lat)]
+        # vertex_directions[1:, 0] += cos_lat[:-1] * sin_long_diff # Add longitudinal component of edge from V - 1 to V in V's basis
+        # vertex_directions[1:, 1] += -(sin_lat[:-1] * cos_lat[1:] - cos_lat[:-1] * sin_lat[1:] * cos_long_diff) # Add latitudinal component of edge from V - 1 to V in V's basis
+        # vertex_directions[:-1, 0] += cos_lat[1:] * sin_long_diff # Add longitudinal component of edge from V to V + 1 in V's basis
+        # vertex_directions[:-1, 1] += (sin_lat[1:] * cos_lat[:-1] - cos_lat[1:] * sin_lat[:-1] * cos_long_diff) # Add latitudinal component of edge from V to V + 1 in V's basis
 
         # At each vertex V, express the cable direction in the local longitude, latitude basis, averaging the directions to its neighbours
         vertex_directions = np.zeros(shape = (path.vertex_count, 2)) # [C (vertices), 2 (long/lat)]
-        vertex_directions[1:, 0] += cos_lat[:-1] * sin_long_diff # Add longitudinal component of edge from V - 1 to V in V's basis
-        vertex_directions[1:, 1] += -(sin_lat[:-1] * cos_lat[1:] - cos_lat[:-1] * sin_lat[1:] * cos_long_diff) # Add latitudinal component of edge from V - 1 to V in V's basis
-        vertex_directions[:-1, 0] += cos_lat[1:] * sin_long_diff # Add longitudinal component of edge from V to V + 1 in V's basis
-        vertex_directions[:-1, 1] += (sin_lat[1:] * cos_lat[:-1] - cos_lat[1:] * sin_lat[:-1] * cos_long_diff) # Add latitudinal component of edge from V to V + 1 in V's basis
+        longitudes = np.unwrap(deg2rad(path.longitudes))
+        latitudes  = deg2rad(path.latitudes)
+        vertex_directions[1:-1, 0] = (longitudes[2:] - longitudes[:-2]) * np.cos(latitudes[1:-1])
+        vertex_directions[   0, 0] = (longitudes[1]  - longitudes[0])   * np.cos(latitudes[0])
+        vertex_directions[  -1, 0] = (longitudes[-1] - longitudes[-2])  * np.cos(latitudes[-1])
+        vertex_directions[1:-1, 1] = (latitudes[2:]  - latitudes[:-2])
+        vertex_directions[   0, 1] = (latitudes[1]   - latitudes[0])
+        vertex_directions[  -1, 1] = (latitudes[-1]  - latitudes[-2])
 
         # Normalise direction vectors
         vertex_directions /= np.linalg.norm(vertex_directions, axis = -1)[:, None]
