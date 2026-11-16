@@ -65,7 +65,7 @@ class Fibre(ABC):
         """
         logger.info("Creating fibre")
 
-        assert 'FIBRE'                        in parameters, f"Parameters are missing section 'FIBRE'."
+        assert 'FIBRE' in parameters, f"Parameters are missing section 'FIBRE'."
         for field in (
                 'correlation_length',
                 'beat_length',
@@ -358,8 +358,8 @@ class Fibre(ABC):
             dataset_perturbations: (nc.Dataset, str, list) = [],
             groups_perturbations: (str, list, tuple) = [],
             strain_multipliers: (float, list) = 1.,
-            step_start: int = None,
-            step_stop: int = None,
+            # step_start: int = None,
+            # step_stop: int = None,
             device: Device = Device.CPU,
             timeout_initial: float = None,
             timeout_maximum: float = None,
@@ -379,23 +379,23 @@ class Fibre(ABC):
         - dataset_perturbations [nc.Dataset, str, list]: Model these perturbations during signal transmission, in order of appearance. Shape [P,], where P is the number of Perturbations. All birefringence scaling is applied before addition. nc.Datasets are used directly, strs are paths to .nc files.
         - groups_perturbations [str, list, tuple]: For each element in dataset_perturbations, the name of the group in which the perturbation is stored, shape [P,].
         - strain_multipliers [float, list]: Multiply perturbation strains with these values. If a scalar, all perturbation strains are multiplied by this value. If a list, tuple or array of shape [D, P], each perturbation in perturbations is multiplied by the corresponding multiplier for the corresponding signal dataset.
-        - step_start [int]: Index of the first fibre step to model. If None, defaults to 0.
-        - step_stop [int]: Index of the first fibre step not to model. If None, defaults to self.step_path.edge_count
         - device [Device]: Device on which to run the simulation (Device.CPU or Device.CUDA)
         - timeout_initial [float]: If access to a disk resource is denied, wait S seconds before trying again. S starts as timeout_initial and doubles at each denial.
         - timeout_maximum [float]: Maximum time to wait for a locked resource until trying again
         - step_batch_size [int]: How many fibre steps to load into memory at a time
-        - save_intermediate [bool]: If true, save the intermediate result after every fibre piece. Each fibre piece's output overwrites the previous intermediate result.
+        - save_intermediate [bool]: If True, save the intermediate result after every fibre piece. Each fibre piece's output overwrites the previous intermediate result.
         - compression [str]: NetCDF4 compression algorithm to use
         - compression_level [int]: NetCDF4 compression strength to use (1 = fast, large file, 9 = slow, small file)
         """
+        #- step_start [int]: Index of the first fibre step to model. If None, defaults to 0.
+        #- step_stop [int]: Index of the first fibre step not to model. If None, defaults to self.step_path.edge_count
         if not isinstance(dataset_signals, (list, tuple)):
             dataset_signals = [dataset_signals]
         for dataset_index, dataset_signal in enumerate(dataset_signals):
             assert isinstance(dataset_signal, (nc.Dataset, str)), f"dataset_signals must contain Datasets or strs, but contained a {type(dataset_signal)} at index {dataset_index}"
 
         if not isinstance(dataset_perturbations, (list, tuple)):
-            dataset_perturbations = [perturbations]
+            dataset_perturbations = [dataset_perturbations]
         for perturbation_index, dataset_perturbation in enumerate(dataset_perturbations):
             assert isinstance(dataset_perturbation, (nc.Dataset, str)), f"Each element of dataset_perturbations must be a Dataset or str, but index {perturbation_index} contained a {type(dataset_perturbation)}"
 
@@ -411,14 +411,16 @@ class Fibre(ABC):
         assert len(strain_multipliers) == len(dataset_signals), f"strain_multipliers and dataset_signals must have the same lengths, but had lengths {len(strain_multipliers)} and {len(dataset_signals)}"
         for signal_index, signal_strain_multiplier in enumerate(strain_multipliers):
             if not isinstance(signal_strain_multiplier, (list, tuple, np.ndarray, cp.ndarray)):
-                strain_multipliers[dataset_index] = [signal_strain_multiplier] * len(dataset_perturbations)
-            assert len(signal_strain_multiplier) == len(dataset_perturbations), f"All elements of strain_multipliers must have the same length as dataset_perturbations but the strain_multiplier at index {dataset_index} had length {len(signal_strain_multiplier)} whereas dataset_perturbations has length {len(dataset_perturbations)}"
+                strain_multipliers[signal_index] = [signal_strain_multiplier] * len(dataset_perturbations)
+                signal_strain_multiplier = strain_multipliers[signal_index]
+            assert len(signal_strain_multiplier) == len(dataset_perturbations), f"All elements of strain_multipliers must have the same length as dataset_perturbations but the strain_multiplier at index {signal_index} had length {len(signal_strain_multiplier)} whereas dataset_perturbations has length {len(dataset_perturbations)}"
             for strain_multiplier_index, strain_multiplier in enumerate(signal_strain_multiplier):
                 assert isinstance(strain_multiplier, (int, np.integer, float, np.floating)), f"strain_multipliers must contain floats, but index {signal_index}, {strain_multiplier_index} contained a {type(strain_multiplier)}"
 
-        logger.info("Starting signal propagation")
+        if step_batch_size is None:
+            step_batch_size = self.step_path.edge_count
 
-        transmission_start_times = transmission_start_times.copy()
+        logger.info("Starting signal propagation")
         
         signals = [None] * len(dataset_signals)
         start_time = time.time()
@@ -449,7 +451,9 @@ class Fibre(ABC):
                     
                     else:
                         logger.info(f"Signal {signal_index + 1} of {len(dataset_signals)} was already propagated through fibre steps {piece_step_start + 1}-{piece_step_stop}, skipping..")
-                        transmission_start_times += self.step_path[piece_step_start:piece_step_stop].length / self.group_velocity(dataset.getncattr('carrier_wavelength'))
+                        # transmission_start_times += self.step_path[piece_step_start:piece_step_stop].length / self.group_velocity(dataset.getncattr('carrier_wavelength'))
+                        if dataset_path:
+                            dataset.close()
                         continue
 
                 # Path of this fibre piece
@@ -461,23 +465,23 @@ class Fibre(ABC):
                 for perturbation_index, (dataset_perturbation, group_perturbation) in enumerate(zip(dataset_perturbations, groups_perturbations)):
                     dataset_path, dataset   = get_dataset(dataset_perturbation, 'r', timeout_initial, timeout_maximum)
                     perturbation_path       = Path.load(dataset.groups[group_perturbation].groups['path'])
-                    perturbation_step_start = np.argwhere(perturbation_path.positions <= self.step_path.positions[piece_step_start])[-1, 0]
-                    perturbation_step_stop  = np.argwhere(perturbation_path.positions >  self.step_path.positions[piece_step_stop] - 1)[0, 0] + 1
-                    piece_perturbations.append(Perturbation.load(dataset.groups[group_perturbation], perturbation_step_start, perturbation_step_stop).interpolated(piece_step_path))
+                    try:               perturbation_step_start = np.argwhere(perturbation_path.positions <= self.step_path.positions[piece_step_start])[-1, 0]
+                    except IndexError: perturbation_step_start = 0
+                    try:               perturbation_step_stop  = np.argwhere(perturbation_path.positions >  self.step_path.positions[piece_step_stop - 1])[0, 0] + 1
+                    except IndexError: perturbation_step_stop  = perturbation_path.vertex_count
+                    piece_perturbations.append(Perturbation.load(dataset.groups[group_perturbation], perturbation_step_start, perturbation_step_stop))
                     if dataset_path:
                         dataset.close()
 
                     piece_perturbations[perturbation_index] = piece_perturbations[perturbation_index].interpolated(piece_step_path)
-                    piece_perturbations[perturbation_index].strains = piece_perturbations[perturbation_index].strains * strain_multipliers[signal_index][perturbation_index]
+                    if piece_perturbations[perturbation_index].strains is not None:
+                        piece_perturbations[perturbation_index].strains = piece_perturbations[perturbation_index].strains * strain_multipliers[signal_index][perturbation_index]
 
                 # Propagate through this piece
                 logger.info(f"Propagating through fibre steps {piece_step_start + 1}-{piece_step_stop} of {self.step_path.edge_count}")
                 signal.to_device(device)
                 signal = self.propagate(signal, transmission_start_times, piece_perturbations, piece_step_start, piece_step_stop)
                 signal.to_device(Device.CPU) # We have to return to CPU to save the intermediate result
-
-                # In the next piece, the transmission will start slightly later due to the finite speed of light
-                transmission_start_times += piece_step_path.length / self.group_velocity(signal.carrier_wavelength)
 
                 # Save stuff
                 if save_intermediate or piece_index == piece_count - 1:
@@ -487,6 +491,8 @@ class Fibre(ABC):
                     create_attributes(dataset, 'step_stop', piece_step_stop, allow_overwrite = True)
                     if dataset_path:
                         dataset.close()
+                
+                signals[signal_index] = signal
 
             piece_end_time     = time.time()
             elapsed_time       = piece_end_time - start_time
@@ -640,7 +646,7 @@ class Fibre(ABC):
                 perturbing_rotation_matrix = signal.xp.where(
                         perturbation_sample_mask,
                         rotation_matrix(perturbation.twists[step_index, perturbation_sample_indices]),
-                        0.0
+                        signal.xp.eye(2, dtype = float)[None, None]
                     )[None]
 
                 major_rotation_matrix = signal.xp.einsum( # [R, 1, 2, 2] @ [1, B, 2, 2] = [R, B, 2, 2]

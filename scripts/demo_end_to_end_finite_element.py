@@ -275,6 +275,7 @@ def propagate_signal(strains, model, configuration):
                 timeout_initial   = arguments.timeout_initial,
                 timeout_maximum   = arguments.timeout_maximum,
                 step_batch_size   = parameters.getint('FIBRE', 'steps_per_piece'),
+                save_intermediate = True,
                 compression       = arguments.compression,
                 compression_level = arguments.compression_level
             )
