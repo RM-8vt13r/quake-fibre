@@ -286,7 +286,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         - [Signal] if return_fibre_displacements is True, the obtained axial fibre displacements in m, shape [C, T, 1].
         - [Signal] if return_projected_seismogram_final is True, the final projected seismogram in m, shape [C, 1, 1]
         - [Signal] if return_fibre_state_final is True, the final axial Winkler-time fibre state (displacements in m, velocity in m/s, acceleration in m/s^2), shape [C, 1, D = 3].
-        - [Signal] the obtained fibre strains, shape [C-1, T, 1].
+        - [Perturbation] the obtained fibre strains, shape [C-1, T, 1].
         """
         return_list = []
 

@@ -256,7 +256,7 @@ class EarthquakePressureStrainer(EarthquakeParameters):
         - [Signal] if return_normal_accelerations is True, the obtained normal accelerations in m/s2, shape [C-1, T, 1].
         - [Signal] if return_water_depths is True, the obtained water depths in m, shape [C-1, 1, 1].
         - [Signal] if return_differential_pressures is True, the obtained differential pressures in Pa, shape [C-1, T, 1].
-        - [Signal] the obtained fibre Perturbations, shape [C-1, T, 2].
+        - [Perturbation] the obtained fibre Perturbations, shape [C-1, T, 2].
         """
         return_list = []
 

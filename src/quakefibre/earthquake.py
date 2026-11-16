@@ -188,8 +188,8 @@ class Earthquake(PerturbationEvent, EarthquakeParameters):
         - [Signal] if return_differential_pressures is True, the obtained differential pressures in Pa, shape [C-1, T, 1].
         - [Signal] if return_projected_seismogram_final is True, the final projected seismogram in m, shape [C, 1, 1]
         - [Signal] if return_fibre_state_final is True, the final axial Winkler-time fibre state (displacements in m, velocity in m/s, acceleration in m/s^2), shape [C - 2, 1, D = 3].
-        - [Signal] If the EarthquakeFrictionStrainer was enabled, Signal containing friction-induced fibre strain, shape [C, T, 1].
-        - [Signal] If the EarthquakePressureStrainer was enabled, Signal containing pressure-induced fibre strain, shape [C, T, 1].
+        - [Perturbation] If the EarthquakeFrictionStrainer was enabled, Signal containing friction-induced fibre strain, shape [C, T, 1], or else None.
+        - [Perturbation] If the EarthquakePressureStrainer was enabled, Signal containing pressure-induced fibre strain, shape [C, T, 1], or else None.
         """
         intermediate_return_values = []
         final_return_values = []
@@ -225,6 +225,7 @@ class Earthquake(PerturbationEvent, EarthquakeParameters):
                     not return_projected_seismogram_final and \
                     not return_fibre_state_final, \
                     f"Earthquake friction strainer is disabled, so return_projected_seismogram, return_fibre_displacements, return_projected_seismogram_final, and return_fibre_state_final must all be False"
+            strain_return_values.append(None)
 
         if self.pressure_strainer:
             return_values = list(self.pressure_strainer.strains_from_local_seismograms(
@@ -251,6 +252,7 @@ class Earthquake(PerturbationEvent, EarthquakeParameters):
                     not return_water_depths and \
                     not return_differential_pressures, \
                     f"Earthquake pressure strainer is disabled, so return_normal_accelerations, return_water_depths, and return_differential_pressures must be False"
+            strain_return_values.append(None)
                 
         logger.info("Returning fibre strains")
         return [*intermediate_return_values, *final_return_values, *strain_return_values]

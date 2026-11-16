@@ -91,31 +91,28 @@ def read_and_process_input_arguments():
         except:
             raise AssertionError("--GPU was specified, but cupy is not operational. Make sure you have a CUDA-enabled GPU, and installed the [cuda..x] or [cuda..x-local] version of quakefibre (see README.md)")
 
-    # if arguments.overwrite_out:
-    #     logger.info(f"Deleting existing --out file, as --overwrite-out was passed")
-    #     os.remove(getattr(arguments, 'out'))
-
     if not os.path.exists(arguments.out) and arguments.make_out:
         logger.info(f"Output path \"{arguments.out}\" doesn't exist, creating new directory")
         os.makedirs(arguments.out)
 
     assert os.path.isdir(arguments.out), f"Output path \"{arguments.out}\" doesn't exist or is not a directory"
 
-    if 'friction_multiplier' in arguments and not np.any(arguments.friction_multiplier):
-        logger.info("--friction-multiplier contained only zeroes; disabling friction simulation")
-        del arguments.friction_multiplier
-    if 'pressure_multiplier' in arguments and not np.any(arguments.pressure_multiplier):
-        logger.info("--pressure-multiplier contained only zeroes; disabling pressure simulation")
-        del arguments.pressure_multiplier
-    assert 'friction_multiplier' in arguments or 'pressure_multiplier' in arguments, f"Either --friction-multiplier or --pressure-multiplier (or both) must be defined and nonzero"
+    assert 'friction_multiplier' in arguments or 'pressure_multiplier' in arguments, f"Either --friction-multiplier or --pressure-multiplier (or both) must be defined"
     if 'friction_multiplier' in arguments and 'pressure_multiplier' in arguments:
         assert len(arguments.friction_multiplier) == len(arguments.pressure_multiplier), f"--friction-multiplier and --pressure-multiplier must have the same length, but had lengths {len(arguments.friction_multiplier)} and {len(arguments.pressure_multiplier)}"
+    elif 'friction_multiplier' in arguments:
+        arguments.pressure_multiplier = [0] * len(arguments.friction_multiplier)
+    else:
+        arguments.friction_multiplier = [0] * len(arguments.pressure_multiplier)
 
-    if 'friction_multiplier' not in arguments and 'strains_friction' in arguments:
-        logger.info("--friction-multiplier not defined; ignoring --strains-friction")
+    arguments.friction_multiplier = np.array(arguments.friction_multiplier, dtype = float)
+    arguments.pressure_multiplier = np.array(arguments.pressure_multiplier, dtype = float)
+
+    if not np.any(arguments.friction_multiplier) and 'strains_friction' in arguments:
+        logger.info("--friction-multiplier is 0; ignoring --strains-friction")
         del arguments.strains_friction
-    if 'pressure_multiplier' not in arguments and 'strains_pressure' in arguments:
-        logger.info("--pressure-multiplier not defined; ignoring --strains-pressure")
+    if not np.any(arguments.pressure_multiplier) and 'strains_pressure' in arguments:
+        logger.info("--pressure-multiplier is 0; ignoring --strains-pressure")
         del arguments.strains_pressure
 
     if 'strains_friction' in arguments or 'strains_pressure' in arguments:
@@ -175,7 +172,7 @@ def create_simulator(configuration):
             with nc.Dataset(arguments.fibre, 'w') as fibre_dataset:
                 fibre.save(fibre_dataset, compression = arguments.compression, compression_level = arguments.compression_level)
     
-    earthquake = Earthquake(parameters, strain_friction = 'friction_multiplier' in arguments, strain_pressure = 'pressure_multiplier' in arguments)
+    earthquake = Earthquake(parameters, strain_friction = np.any(arguments.friction_multiplier), strain_pressure = np.any(arguments.pressure_multiplier))
     earthquake_path = fibre.path.interpolated(parameters.getfloat('EARTHQUAKE', 'step_length'))
     
     # Transmit a continuous-wave signal
@@ -232,18 +229,18 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
         strains_friction = arguments.strains_friction if 'strains_friction' in arguments else None
         strains_pressure = arguments.strains_pressure if 'strains_pressure' in arguments else None
         earthquake.save_strains_from_local_seismograms(
-                dataset_local_seismograms      = local_seismograms,
-                dataset_strains_friction = strains_friction,
-                dataset_strains_pressure = strains_pressure,
-                path                           = earthquake_path,
-                timeout_initial                = arguments.timeout_initial,
-                timeout_maximum                = arguments.timeout_maximum,
-                spatial_batch_size             = parameters.getint('EARTHQUAKE', 'spatial_batch_size', fallback = None),
-                temporal_batch_size            = parameters.getint('EARTHQUAKE', 'temporal_batch_size', fallback = None),
-                compression                    = arguments.compression,
-                compression_level              = arguments.compression_level
+                dataset_local_seismograms = local_seismograms,
+                dataset_strains_friction  = strains_friction,
+                dataset_strains_pressure  = strains_pressure,
+                path                      = earthquake_path,
+                timeout_initial           = arguments.timeout_initial,
+                timeout_maximum           = arguments.timeout_maximum,
+                spatial_batch_size        = parameters.getint('EARTHQUAKE', 'spatial_batch_size', fallback = None),
+                temporal_batch_size       = parameters.getint('EARTHQUAKE', 'temporal_batch_size', fallback = None),
+                compression               = arguments.compression,
+                compression_level         = arguments.compression_level
             )
-        return [strains for strains in (strains_friction, strains_pressure) if strains is not None]
+        return [strains_friction, strains_pressure]
 
     return earthquake.strains_from_local_seismograms(
             path = path,
@@ -253,8 +250,8 @@ def obtain_fibre_strains(local_seismograms, model, configuration):
 def propagate_signal(strains, model, configuration):
     fibre, _, _, transmitted_signal = model
     arguments, parameters, logger = configuration
-    multipliers  = [getattr(arguments, f'{name}_multiplier') for name in ('friction', 'pressure') if f'{name}_multiplier' in arguments]
-    strain_names = [f'strains_{name}' for name in ('friction', 'pressure') if f'{name}_multiplier' in arguments]
+    # multipliers  = [getattr(arguments, f'{name}_multiplier') for name in ('friction', 'pressure') if f'{name}_multiplier' in arguments]
+    # strain_names = [f'strains_{name}' for name in ('friction', 'pressure') if f'{name}_multiplier' in arguments]
     
     # At what times to start transmitting the signal, to 'catch' the earthquake at different moments
     transmission_start_times = np.arange(parameters.getfloat('SIGNAL', 'transmission_start'), parameters.getfloat('SIGNAL', 'transmission_stop'), parameters.getfloat('SIGNAL', 'transmission_step')) # Zhan et al. measured 20 samples / second; transmit a short signal every 1 / 20 seconds
@@ -262,8 +259,8 @@ def propagate_signal(strains, model, configuration):
     if 'strains_friction' in arguments or 'strains_pressure' in arguments:
         logger.info(f"Initialising signal propagation")
         dataset_paths = []
-        for multiplier_index, strain_multipliers in enumerate(zip(*multipliers)):
-            dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
+        for friction_multiplier, pressure_multiplier in zip(arguments.friction_multiplier, arguments.pressure_multiplier):
+            dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_friction={friction_multiplier}_pressure={pressure_multiplier}.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
             transmitted_signal.save(dataset, allow_attribute_overwrite = True, compression = arguments.compression, compression_level = arguments.compression_level)
             dataset.close()
             dataset_paths.append(dataset_path)
@@ -271,9 +268,9 @@ def propagate_signal(strains, model, configuration):
         fibre.propagate_and_save(
                 dataset_paths,
                 transmission_start_times,
-                strains,
-                strain_names,
-                list(zip(*multipliers)),
+                [strain for strain in strains if strain is not None],
+                [strain_name for strain_name, strain in zip(('strains_friction', 'strains_pressure'), strains) if strain is not None],
+                list(zip(*[multipliers.tolist() for multipliers, strain in zip((arguments.friction_multiplier, arguments.pressure_multiplier), strains) if strain is not None])),
                 device = Device.CUDA if 'GPU' in arguments else Device.CPU,
                 timeout_initial   = arguments.timeout_initial,
                 timeout_maximum   = arguments.timeout_maximum,
@@ -284,15 +281,16 @@ def propagate_signal(strains, model, configuration):
 
         return
 
-    for multiplier_index, strain_multipliers in enumerate(zip(*multipliers)):
-        logger.info(f"Propagating signal for multiplier values {multiplier_index + 1} of {len(multipliers[0])} (" + ", ".join([strain_name + "=" + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + ")")
+    for multiplier_index, (friction_multiplier, pressure_multiplier) in enumerate(zip(friction_multipliers, pressure_multipliers)):
+        logger.info(f"Propagating signal for multiplier values {multiplier_index + 1} of {len(multipliers[0])} (friction = {friction_multiplier}, pressure = {pressure_multiplier})")
 
         propagated_signal = transmitted_signal.copy()
         if 'GPU' in arguments:
             propagated_signal.to_device(Device.CUDA)
 
         perturbations_multiplied = []
-        for strain_multiplier, perturbation in zip(strain_multipliers, strains):
+        for strain_multiplier, perturbation in zip((friction_multiplier, pressure_multiplier), strains):
+            if perturbation is None or strain_multiplier == 0: continue
             perturbations_multiplied.append(perturbation.interpolated(fibre.step_path))
             perturbations_multiplied[-1].strains = perturbations_multiplied[-1].strains * strain_multiplier
 
@@ -304,7 +302,7 @@ def propagate_signal(strains, model, configuration):
 
         logger.info("Saving propagated signal")
         propagated_signal.to_device(Device.CPU)
-        dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_' + '_'.join([strain_name + '=' + str(multiplier) for strain_name, multiplier in zip(strain_names, strain_multipliers)]) + '.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
+        dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_friction={friction_multiplier}_pressure={pressure_multiplier}.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
         propagated_signal.save(dataset, allow_attribute_overwrite = True, compression = compression, compression_level = compression_level)
         if dataset_path:
             dataset.close()
