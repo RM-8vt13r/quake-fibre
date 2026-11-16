@@ -260,11 +260,15 @@ def propagate_signal(strains, model, configuration):
         logger.info(f"Initialising signal propagation")
         dataset_paths = []
         for friction_multiplier, pressure_multiplier in zip(arguments.friction_multiplier, arguments.pressure_multiplier):
-            dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_friction={friction_multiplier}_pressure={pressure_multiplier}.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
+            dataset_path = os.path.join(arguments.out, f'propagated_signal_friction={friction_multiplier}_pressure={pressure_multiplier}.nc')
+            if os.path.isfile(dataset_path) and arguments.overwrite_out:
+                logger.info(f"--overwrite-out specified; deleting existing file at \"{dataset_path}\"")
+                os.remove(dataset_path)
+            
+            dataset_path, dataset = get_dataset(dataset_path, 'a', arguments.timeout_initial, arguments.timeout_maximum)
             if not os.path.isfile(dataset_path) or arguments.overwrite_out:
-                if arguments.overwrite_out:
-                    logger.info(f"--overwrite-out specified; deleting existing file at \"{dataset_path}\"")
                 transmitted_signal.save(dataset, allow_attribute_overwrite = True, compression = arguments.compression, compression_level = arguments.compression_level)
+
             dataset.close()
             dataset_paths.append(dataset_path)
 
