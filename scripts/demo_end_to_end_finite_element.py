@@ -261,12 +261,12 @@ def propagate_signal(strains, model, configuration):
         dataset_paths = []
         for friction_multiplier, pressure_multiplier in zip(arguments.friction_multiplier, arguments.pressure_multiplier):
             dataset_path, dataset = get_dataset(os.path.join(arguments.out, f'propagated_signal_friction={friction_multiplier}_pressure={pressure_multiplier}.nc'), 'a', arguments.timeout_initial, arguments.timeout_maximum)
-            transmitted_signal.save(dataset, allow_attribute_overwrite = True, compression = arguments.compression, compression_level = arguments.compression_level)
+            if not os.path.isfile(dataset_path) or arguments.overwrite_out:
+                if arguments.overwrite_out:
+                    logger.info(f"--overwrite-out specified; deleting existing file at \"{dataset_path}\"")
+                transmitted_signal.save(dataset, allow_attribute_overwrite = True, compression = arguments.compression, compression_level = arguments.compression_level)
             dataset.close()
             dataset_paths.append(dataset_path)
-            if arguments.overwrite_out and os.path.isfile(dataset_path):
-                logger.info(f"--overwrite-out specified; deleting existing file at \"{dataset_path}\"")
-                os.remove(dataset_path)
 
         fibre.propagate_and_save(
                 dataset_paths,
