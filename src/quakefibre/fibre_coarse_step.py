@@ -63,8 +63,8 @@ class FibreCoarseStep(Fibre):
             size = (self.step_path.edge_count, self.realisation_count)
         )
         self.differential_phase_shifts = np.random.default_rng().uniform(
-            low = -np.pi / 2,
-            high = np.pi / 2,
+            low = -np.pi,
+            high = np.pi,
             size = (self.step_path.edge_count, self.realisation_count)
         )
 
@@ -92,10 +92,11 @@ class FibreCoarseStep(Fibre):
         In our case, we 1) uniformly scramble the major axes, and 2) uniformly scramble the differential phase shift.
         """
         signal = self._rotate_major_axes(signal, signal.xp.moveaxis(major_rotation_matrix, -2, -1))
-        exponent = 0.5j * differential_phase_shift # [R, B, 1] * [F] = [R, B, F]. 0.25 because 1) we have two polarisations and 2) we apply only half the birefringence
+        exponent = 0.5j * differential_phase_shift # [R, B, 1] * [F] = [R, B, F]. 0.5 because we have two polarisations
         # signal.samples_frequency *= signal.xp.exp([exponent, -exponent])[None, None, None]
         signal.samples_frequency[:, :, :, 0] *= signal.xp.exp(exponent)
         signal.samples_frequency[:, :, :, 1] *= signal.xp.exp(-exponent)
+        signal = self._rotate_major_axes(signal, major_rotation_matrix)
         return signal
 
     @override
