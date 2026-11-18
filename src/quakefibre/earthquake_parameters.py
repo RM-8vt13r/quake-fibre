@@ -77,18 +77,7 @@ class EarthquakeParameters():
         assert isinstance(value, str), f"datacentre must be a str, but was a {type(value)}"
         assert value.upper() in obspy.clients.fdsn.header.URL_MAPPINGS.keys(), f"datacentre '{value}' not available in obspy (see https://docs.obspy.org/packages/obspy.clients.fdsn.html for a list)"
         self._datacentre = value
-    
-    @property
-    def event(self):
-        """
-        [str] The earthquake event.
-        """
-        return self._event
-
-    @event.setter
-    def event(self, value):
-        raise AttributeError("Cannot change earthquake event after instantiation; create a new instance instead")
-
+        
     @property
     def model(self):
         """

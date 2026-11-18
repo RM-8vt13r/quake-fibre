@@ -35,9 +35,10 @@ from .constellation import Constellation, BPSK, QPSK, PSK8, QAM4, QAM16, QAM64
 from .dataset import create_attributes, create_dimensions, create_groups, create_variables, write_variable, read_variable, get_dataset
 from .drift import Drift
 from .earthquake import Earthquake
-from .earthquake_synthesiser import EarthquakeSynthesiser
 from .earthquake_friction_strainer import EarthquakeFrictionStrainer
+from .earthquake_parameters import EarthquakeParameters
 from .earthquake_pressure_strainer import EarthquakePressureStrainer
+from .earthquake_synthesiser import EarthquakeSynthesiser
 from .fibre_coarse_step import FibreCoarseStep
 from .fibre_cnlse import FibreCNLSE
 from .fibre import Fibre
