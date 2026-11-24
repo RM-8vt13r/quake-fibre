@@ -479,8 +479,6 @@ class Fibre(ABC):
 
                 # Propagate through this piece
                 logger.info(f"Propagating through fibre steps {piece_step_start + 1}-{piece_step_stop} of {self.step_path.edge_count}")
-                import pdb
-                pdb.set_trace()
                 signal.to_device(device)
                 signal = self.propagate(signal, transmission_start_times, piece_perturbations, piece_step_start, piece_step_stop)
                 signal.to_device(Device.CPU) # We have to return to CPU to save the intermediate result
