@@ -132,7 +132,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         - fibre_state_initial [np.ndarray]: the axial fibre displacements in m, velocities in m/s and accelerations in m/s^2 at the start of the Winkler simulation, shape [C, 1, D = 4] where D contains total displacement, plastic displacement, velocity and acceleration. Leave None to initialise fibre state with zeroes.
 
         Outputs:
-        - [Signal] fibre displacements at every time step in projected_seismograms, shape [C, T, 1]. The first time step has zeroes if fibre_displacements_initial was None, and otherwise it has the last fibre_displacements_initial row element in T'.
+        - [Signal] fibre displacements at every time step in projected_seismograms, shape [C, T, 2], where the last dimension indexes total (0) and plastic (1) displacements. The first time step has zeroes if fibre_displacements_initial was None, and otherwise it has the last fibre_displacements_initial row element in T'.
         - [np.ndarray] fibre displacements after the Winkler simulation in m, to be used as fibre_displacements_initial for a subsequent call to this method.
         - [np.ndarray] fibre velocities after the Winkler simulation in m/s, to be used as fibre_velocities_initial for a subsequent call to this method.
         - [np.ndarray] fibre accelerations after the Winkler simulation in m/s^2, to be used as fibre_accelerations_initial for a subsequent call to this method.
@@ -146,7 +146,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
             )
 
         fibre_displacements = Signal(
-                samples = np.zeros(shape = projected_seismograms.shape, dtype = float), # [C, T, 1]
+                samples = np.zeros(shape = (*projected_seismograms.shape[:-1], 2), dtype = float), # [C, T, 2]
                 sample_rate = projected_seismograms.sample_rate,
             )
 
@@ -224,6 +224,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
 
             # Save the fibre displacement
             fibre_displacements.samples_time[:, seismogram_sample_index, 0] = fibre_state_winkler.samples_time[:, 1, 0]
+            fibre_displacements.samples_time[:, seismogram_sample_index, 1] = fibre_state_winkler.samples_time[:, 1, 1]
 
         logger.debug("Returning fibre displacements")
         return fibre_displacements, fibre_state_winkler[-1:]
@@ -237,13 +238,13 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
 
         Inputs:
         - path [Path]: Fibre path with C vertices
-        - fibre_displacements [Signal]: signal containing axial fibre displacement in m projected onto the path, shape [C, T, 1].
+        - fibre_displacements [Signal]: signal containing axial fibre displacement in m projected onto the path, shape [C, T, 2] with elastic and plastic displacements on the last axis.
 
         Outputs:
         - [Signal] signal containing fibre strain, shape [C-1, T, 1].
         """
         fibre_strains = Signal(
-            samples = np.diff(fibre_displacements.samples_time, axis = 0) / (path.lengths[:, None, None] * 1e3),
+            samples = np.diff(fibre_displacements.samples_time[..., 0, None], axis = 0) / (path.lengths[:, None, None] * 1e3),
             sample_rate = fibre_displacements.sample_rate
         )
 
