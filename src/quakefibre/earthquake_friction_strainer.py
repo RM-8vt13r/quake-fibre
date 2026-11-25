@@ -207,12 +207,19 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
                 # Time derivative of the seismogram
                 projected_seismogram_derivative = (projected_seismogram_next - projected_seismogram) / self.winkler_time_step
                 
-                # Calculate the new plastic cable displacements
-                bond_forces = self.bond_stiffness * (projected_seismogram[1:-1] + fibre_state_winkler.samples_time[1:-1, 0, 1] - fibre_state_winkler.samples_time[1:-1, 0, 0]) # Pa * m = N / m
-                fibre_state_winkler.samples_time[1:-1, 1, 1] = fibre_state_winkler.samples_time[1:-1, 0, 1] + self.winkler_time_step * (fibre_state_winkler.samples_time[1:-1, 0, 2] - projected_seismogram_derivative[1:-1]) * np.heaviside(np.abs(bond_forces) - bond_force_maximum, 1)
+                # # Calculate the new plastic cable displacements
+                # bond_forces = self.bond_stiffness * (projected_seismogram[1:-1] + fibre_state_winkler.samples_time[1:-1, 0, 1] - fibre_state_winkler.samples_time[1:-1, 0, 0]) # Pa * m = N / m
+                # fibre_state_winkler.samples_time[1:-1, 1, 1] = fibre_state_winkler.samples_time[1:-1, 0, 1] + self.winkler_time_step * (fibre_state_winkler.samples_time[1:-1, 0, 2] - projected_seismogram_derivative[1:-1]) * np.heaviside(np.abs(bond_forces) - bond_force_maximum, 1)
                 
+                # The hypothetical bond forces if the bond was fully elastic
+                bond_forces = self.bond_stiffness * (projected_seismogram_next[1:-1] - fibre_state_winkler.samples_time[1:-1, 1, 0] + fibre_state_winkler.samples_time[1:-1, 0, 1]) # Pa * m = N / m, using the current-step ground- and total fibre displacement, but last-step plastic displacement (which would be the same as the current-step plastic displacement if this step is fully elastic)
+                yield_condition = np.abs(bond_forces) > bond_force_maximum
+                fibre_state_winkler.samples_time[1:-1, 1, 1][yield_condition] = np.sign(bond_forces[yield_condition]) * bond_force_maximum / self.bond_stiffness + fibre_state_winkler.samples_time[1:-1, 1, 0][yield_condition] - projected_seismogram_next[1:-1][yield_condition]
+                bond_forces[np.abs(bond_forces) > bond_force_maximum] = np.sign(bond_forces[yield_condition]) * bond_force_maximum
+
                 # Calculate the new cable accelerations
-                fibre_state_winkler.samples_time[1:-1, 1, 3]  = self.bond_stiffness * (projected_seismogram_next[1:-1] + fibre_state_winkler.samples_time[1:-1, 1, 1] - fibre_state_winkler.samples_time[1:-1, 1, 0]) # Pa * m = N / m
+                # fibre_state_winkler.samples_time[1:-1, 1, 3]  = self.bond_stiffness * (projected_seismogram_next[1:-1] + fibre_state_winkler.samples_time[1:-1, 1, 1] - fibre_state_winkler.samples_time[1:-1, 1, 0]) # Pa * m = N / m
+                fibre_state_winkler.samples_time[1:-1, 1, 3]  = bond_forces # Pa * m = N / m
                 fibre_state_winkler.samples_time[1:-1, 1, 3] += area_times_youngs_modulus * (accelerator_diagonals[0] * fibre_state_winkler.samples_time[:-2, 1, 0] + accelerator_diagonals[1] * fibre_state_winkler.samples_time[1:-1, 1, 0] + accelerator_diagonals[2] * fibre_state_winkler.samples_time[2:, 1, 0]) # N / m
                 fibre_state_winkler.samples_time[1:-1, 1, 3] /= area_times_density # m / s2
 
