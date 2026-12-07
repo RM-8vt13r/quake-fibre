@@ -265,8 +265,8 @@ def propagate_signal(strains, model, configuration):
                 logger.info(f"--overwrite-out specified; deleting existing file at \"{dataset_path}\"")
                 os.remove(dataset_path)
             
-            dataset_path, dataset = get_dataset(dataset_path, 'a', arguments.timeout_initial, arguments.timeout_maximum)
             if not os.path.isfile(dataset_path) or arguments.overwrite_out:
+                dataset_path, dataset = get_dataset(dataset_path, 'a', arguments.timeout_initial, arguments.timeout_maximum)
                 transmitted_signal.save(dataset, allow_attribute_overwrite = True, compression = arguments.compression, compression_level = arguments.compression_level)
 
             dataset.close()
