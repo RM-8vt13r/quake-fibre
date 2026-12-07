@@ -268,8 +268,8 @@ def propagate_signal(strains, model, configuration):
             if not os.path.isfile(dataset_path) or arguments.overwrite_out:
                 dataset_path, dataset = get_dataset(dataset_path, 'a', arguments.timeout_initial, arguments.timeout_maximum)
                 transmitted_signal.save(dataset, allow_attribute_overwrite = True, compression = arguments.compression, compression_level = arguments.compression_level)
-
-            dataset.close()
+                dataset.close()
+            
             dataset_paths.append(dataset_path)
 
         fibre.propagate_and_save(
