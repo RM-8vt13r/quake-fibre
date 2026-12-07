@@ -217,7 +217,7 @@ class EarthquakePressureStrainer(EarthquakeParameters):
 
         differential_pressures.samples[water_depths.samples_time[:, 0, 0] <= 0, :, :] = 0. # There is no water pressure where there is no water
         
-        if pressure_filter is not None:
+        if self.pressure_filter is not None:
             differential_pressures = self.pressure_filter(differential_pressures)
 
         logger.debug("Returning differential pressures")
