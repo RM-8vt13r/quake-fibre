@@ -17,6 +17,7 @@ from .constants import Dimension
 from .dataset import create_groups, get_dataset
 from .earthquake_parameters import EarthquakeParameters
 from .perturbation import Perturbation
+from .filter import Filter
 
 logger = logging.getLogger()
 
@@ -42,36 +43,49 @@ class EarthquakePressureStrainer(EarthquakeParameters):
         super().__init__(parameters)
 
         assert 'EARTHQUAKE'                  in parameters, "Parameters are missing section 'EARTHQUAKE'"
-        assert 'water_sound_velocity'        in parameters['EARTHQUAKE'], "'water_sound_velocity' is missing from parameters section 'EARTHQUAKE'."
         assert 'water_density'               in parameters['EARTHQUAKE'], "'water_density' is missing from parameters section 'EARTHQUAKE'."
         assert 'water_depth'                 in parameters['EARTHQUAKE'], "'water_depth' is missing from parameters section 'EARTHQUAKE'."
         assert 'water_compressible'          in parameters['EARTHQUAKE'], "'water_compressible' is missing from parameters section 'EARTHQUAKE'"
         assert 'pressure_strain_coefficient' in parameters['EARTHQUAKE'], "'pressure_strain_coefficient' is missing from parameters section 'EARTHQUAKE'."
-        assert 'ray_resolution'              in parameters['EARTHQUAKE'], "'ray_resolution' is missing from parameters section 'EARTHQUAKE'"
-        assert 'water_damping'               in parameters['EARTHQUAKE'], "'water_damping' is missing from parameters section 'EARTHQUAKE'"
-        assert 'model'                       in parameters['EARTHQUAKE'], "'model' is missing from parameters section 'EARTHQUAKE'."
+        
+        self._water_density = parameters.getfloat('EARTHQUAKE', 'water_density') # Water density at the seafloor in kg / m3
+        assert self._water_density > 0, f"water_density must be >0, but was {self._water_density}"
 
-        self._water_sound_velocity = parameters.getfloat('EARTHQUAKE', 'water_sound_velocity') # Speed of sound through water at the ocean floor in m / s
-        self._water_density        = parameters.getfloat('EARTHQUAKE', 'water_density') # Water density at the seafloor in kg / m3
         try:
-            self._water_depth      = parameters.getfloat('EARTHQUAKE', 'water_depth')   # Depth of the sea in m
+            self._water_depth = parameters.getfloat('EARTHQUAKE', 'water_depth')   # Depth of the sea in m
+            assert self.water_depth > 0, f"Water_depth must be >0, but was {self.water_depth}"
         except:
-            self._water_depth      = parameters.get('EARTHQUAKE', 'water_depth') # DAP link to bathymetric map
+            self._water_depth           = parameters.get('EARTHQUAKE', 'water_depth') # DAP link to bathymetric map
             assert 'bathymetry_resolution' in parameters['EARTHQUAKE'], "If water_depth is a DAP link to a bathymetric map, parameter bathymetry_resolution must be defined"
-            self._bathymetry_resolution   = parameters.getfloat('EARTHQUAKE', 'bathymetry_resolution')
-        self._water_compressible          = parameters.getboolean('EARTHQUAKE', 'water_compressible') # Whether the water column is compressible or not
-        self._pressure_strain_coefficient = parameters.getfloat('EARTHQUAKE', 'pressure_strain_coefficient') # Strain coefficient in 1 / Pa
-        self._ray_resolution              = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
-        self._water_damping               = parameters.getfloat('EARTHQUAKE', 'water_damping') # Correction factor to introduce losses in the water column
+            self._bathymetry_resolution = parameters.getfloat('EARTHQUAKE', 'bathymetry_resolution')
 
-        for field in (
-                '_water_sound_velocity',
-                '_water_density'
-            ):
-            assert getattr(self, field) > 0, f"{field} must be >0, but was {field}"
-        assert isinstance(self.water_depth, str) or self.water_depth > 0, f"water_depth must be >0, but was {self.water_depth}"
-        assert self._ray_resolution > 0 and self._ray_resolution <= 180, f"ray_resolution must be between 0 and 180, but was {self._ray_resolution}"
-        assert self._water_damping >= 0, f"water_damping must be at least 0, but was {self._water_damping}"
+        self._water_compressible = parameters.getboolean('EARTHQUAKE', 'water_compressible') # Whether the water column is compressible or not
+        if self.water_compressible:
+            assert 'water_sound_velocity' in parameters['EARTHQUAKE'], "'water_sound_velocity' is missing from parameters section 'EARTHQUAKE'."
+            assert 'ray_resolution'       in parameters['EARTHQUAKE'], "'ray_resolution' is missing from parameters section 'EARTHQUAKE'"
+            assert 'water_damping'        in parameters['EARTHQUAKE'], "'water_damping' is missing from parameters section 'EARTHQUAKE'"
+            assert 'model'                in parameters['EARTHQUAKE'], "'model' is missing from parameters section 'EARTHQUAKE'."
+            self._water_sound_velocity = parameters.getfloat('EARTHQUAKE', 'water_sound_velocity') # Speed of sound through water at the ocean floor in m / s
+            self._ray_resolution       = parameters.getfloat('EARTHQUAKE', 'ray_resolution') # Step size in degrees to generate the ray parameter lookup table with
+            self._water_damping        = parameters.getfloat('EARTHQUAKE', 'water_damping') # Correction factor to introduce losses in the water column
+            assert self._water_sound_velocity > 0, f"water_sound_velocity must be >0, but was {self._water_sound_velocity}"
+            assert self._ray_resolution > 0 and self._ray_resolution <= 180, f"ray_resolution must be between 0 and 180, but was {self._ray_resolution}"
+            assert self._water_damping >= 0, f"water_damping must be at least 0, but was {self._water_damping}"
+        
+        self._pressure_strain_coefficient = parameters.getfloat('EARTHQUAKE', 'pressure_strain_coefficient') # Strain coefficient in 1 / Pa
+        
+        try:
+            filter_path = parameters.get('EARTHQUAKE', 'filter_path')
+            filter_frequencies = []
+            filter_responses = []
+            with open(filter_path, newline = '') as csvfile:
+                reader = csv.reader(csvfile, delimiter = ',')
+                for row in reader:
+                    filter_frequencies.append(float(row[0]))
+                    filter_responses.append(float(row[1]))
+            self._pressure_filter = Filter(filter_frequencies, filter_responses)
+        except:
+            self._pressure_filter = None
 
     def _build_ray_parameter_table(self):
         if (EarthquakePressureStrainer.RAY_PARAMETERS is None or EarthquakePressureStrainer.RAY_PARAMETERS[1] - EarthquakePressureStrainer.RAY_PARAMETERS[0] > self._ray_resolution) and self.water_compressible:
@@ -202,6 +216,9 @@ class EarthquakePressureStrainer(EarthquakeParameters):
 
         differential_pressures.samples[water_depths.samples_time[:, 0, 0] <= 0, :, :] = 0. # There is no water pressure where there is no water
         
+        if pressure_filter is not None:
+            differential_pressures = self.pressure_filter(differential_pressures)
+
         logger.debug("Returning differential pressures")
         return differential_pressures
 
@@ -480,3 +497,14 @@ class EarthquakePressureStrainer(EarthquakeParameters):
     @water_damping.setter
     def water_damping(self, value):
         raise AttributeError("Cannot change water damping after instantiation; create a new instance instead")
+
+    @property
+    def pressure_filter(self):
+        """
+        Filter to reproduce the ocean's frequency response
+        """
+        return self._pressure_filter
+
+    @pressure_filter.setter
+    def pressure_filter(self, value):
+        raise AttributeError("Cannot change pressure filter after instantiation; create a new instance instead")
