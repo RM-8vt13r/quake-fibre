@@ -220,11 +220,11 @@ class Earthquake(PerturbationEvent, EarthquakeParameters):
             assert len(return_values) == 0, f"friction_strainer return_values contains {len(return_values)} more variables than expected"
 
         else:
-            assert not return_projected_seismogram and \
+            assert not return_projected_seismograms and \
                     not return_fibre_displacements and \
                     not return_projected_seismogram_final and \
                     not return_fibre_state_final, \
-                    f"Earthquake friction strainer is disabled, so return_projected_seismogram, return_fibre_displacements, return_projected_seismogram_final, and return_fibre_state_final must all be False"
+                    f"Earthquake friction strainer is disabled, so return_projected_seismograms, return_fibre_displacements, return_projected_seismogram_final, and return_fibre_state_final must all be False"
             strain_return_values.append(None)
 
         if self.pressure_strainer:

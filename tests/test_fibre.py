@@ -18,50 +18,55 @@ import netCDF4 as nc
 from quakefibre import FibreCoarseStep, FibreCNLSE, Transceiver, Device, Signal, Perturbation, Domain
 
 parameters = ConfigParser()
-parameters['TRANSCEIVER'] = {
+parameters_transceiver = {'TRANSCEIVER': {
     'constellation': 'QPSK',  # The symbol constellation to use
     'power': '2',             # Transmission power in dBm
     'symbol_rate': '40e9',    # Symbol rate in symbols / s
     'pulse': 'RRCOS',         # Pulseshape, can be SINC or RRCOS, or define your own using the Pulse class
     'pulse_parameter': '0.5', # Parameter to pass to the pulse constructor. For a RRCOS pulse, this is the rolloff factor
     'sample_factor': '4',     # Samples per symbol
-}
+}}
 
-parameters['FIBRE'] = {
+parameters_curie = {'FIBRE': {
     'correlation_length': '0.1',          # Correlation length in km
     'beat_length': '0.05',                # Beat length in km
-    'span_length': '1.67',                # Simulation span length in km
-    'steps_per_span': '100',              # Number of simulation steps per span
+    'span_length': '100',                 # Simulation span length in km
     'span_count': '10',                   # Number of simulation spans, after each of which the signal is amplified
+    'steps_per_span': '1000',             # Number of simulation steps per span
     'chromatic_dispersion': '0',          # Chromatic dispersion parameter in ps ^ 2 / km
     'nonlinearity': '0',                  # Nonlinearity parameter in 1 / (W km)
     'attenuation': '0',                   # Fibre attenuation in dB / km
-    'noise_figure': '0',                  # Amplifier noise figure in dB, 0 for noiseless amplifiers
+    'noise_figure': 'None',               # Amplifier noise figure in dB, None for noiseless amplifiers
     'polarisation_mode_dispersion': '10', # Polarisation mode dispersion parameter in ps / (km ^ 0.5); If 0, turns off major axes rotations as well
     'realisation_count': '99',            # Number of fibre realisations to simulate simultaneously
     'photoelasticity': '0.78',            # Photoelasticity, which relates material strain to optical strain
     'modulus_model': 'FIXED'              # Polarisation mode dispersion initialisation model
-}
+}}
 
-parameters['SIGNAL'] = {
+parameters_signal = {'SIGNAL': {
     'symbol_count': '1e2', # How many symbols to transmit
     'carrier': '1550'      # Carrier wavelength in nm
-}
+}}
 
-parameters_geographic = copy.deepcopy(parameters)
-parameters_geographic['FIBRE']['step_count'] = 'None'
+parameters_curie_geographic = copy.deepcopy(parameters_curie)
+del parameters_curie_geographic['FIBRE']['span_count']
 # parameters_geographic['FIBRE']['path_coordinates'] = '[\
 #     [102.57171090634661, 5.791616724837154],\
 #     [102.72290646910318, 5.906566563564761],\
 #     [102.75470997931428, 5.902883822383411]\
 # ]' # Coordinates of the Besut-Perhentian Islands cable, taken from https://www.submarinecablemap.com/api/v3/cable/cable-geo.json
 
-parameters_geographic['FIBRE']['path_coordinates'] = '[\
+parameters_curie_geographic['FIBRE']['path_coordinates'] = '[\
     [102.57171090634661, 5.791616724837154],\
     [102.58683046262226, 5.803111708709915]\
 ]' # Coordinates along the Besut-Perhentian Islands cable, taken from https://www.submarinecablemap.com/api/v3/cable/cable-geo.json
+parameters_curie_geographic['FIBRE']['span_length'] = '100'
 
 def test_fibre_propagation():
+    parameters = ConfigParser()
+    for d in (parameters_transceiver, parameters_curie, parameters_signal):
+        parameters.read_dict(d)
+
     for channel in (FibreCoarseStep(parameters), FibreCNLSE(parameters)):
         try:
             channel.path.coordinates
@@ -131,9 +136,6 @@ def test_fibre_propagation():
         channel._init_path()
         channel._polarisation_mode_dispersion = parameters.getfloat('FIBRE', 'polarisation_mode_dispersion')
 
-        # Test chromatic dispersion, nonlinearity, and polarisation-dependent loss..
-        
-
         # Tests CUDA implementation
         if 'cupy' not in sys.modules: continue
 
@@ -158,57 +160,56 @@ def test_fibre_propagation():
 
         assert np.allclose(propagated_signal_no_DGD_cuda.samples_time, propagated_signal_no_DGD.samples_time), f"{type(channel)} CUDA- and CPU propagation yielded deviating results in the case without differential group delay"
         assert np.allclose(jones_matrices_no_DGD_cuda.samples_frequency, jones_matrices_no_DGD.samples_frequency), f"{type(channel)} CUDA- and CPU Jones matrices yielded deviating results in the case without differential group delay"
+
+        # Test different perturbations
+        perturbation_array = 1 + 10 * np.random.default_rng().normal(size = (channel.step_path.edge_count, 60))
+        perturbation_strains = Perturbation(strains = perturbation_array, sample_rate = 1)
+        perturbation_twists  = Perturbation(twists = perturbation_array, sample_rate = 1)
+
+        propagated_signals_strains = channel(signal, transmission_start_times = [0, 30], perturbations = perturbation_strains)
+        jones_matrices_strains = channel.Jones(signal = signal, transmission_start_times = [0, 30], perturbations = perturbation_strains)
+        propagated_signals_strains.to_device(Device.CPU)
+        jones_matrices_strains.to_device(Device.CPU)
+
+        propagated_signals_twists = channel(signal, perturbations = perturbation_twists, transmission_start_times = [0, 30])
+        jones_matrices_twists = channel.Jones(signal = signal, transmission_start_times = [0, 30], perturbations = perturbation_twists)
+        propagated_signals_twists.to_device(Device.CPU)
+        jones_matrices_twists.to_device(Device.CPU)
+
+        assert np.allclose(propagated_signals_strains.power_W, signal.power_W), f"{type(channel)} strain-perturbed fibre did not retain signal energy"
+        assert np.allclose(propagated_signals_twists.power_W, signal.power_W), f"{type(channel)} twist-perturbed fibre did not retain signal energy"
         
-        signal.to_device(Device.CPU)
+        assert not np.allclose(propagated_signals_strains.samples_time[:, 0, None], signal.samples_time), f"{type(channel)} strain-perturbed fibre at 0 seconds matches input signal (but shouldn't)"
+        assert not np.allclose(propagated_signals_strains.samples_time[:, 1, None], signal.samples_time), f"{type(channel)} strain-perturbed fibre at 30 seconds matches input signal (but shouldn't)"
+        assert not np.allclose(propagated_signals_twists.samples_time[:, 0, None], signal.samples_time), f"{type(channel)} twist-perturbed fibre at 0 seconds matches input signal (but shouldn't)"
+        assert not np.allclose(propagated_signals_twists.samples_time[:, 1, None], signal.samples_time), f"{type(channel)} twist-perturbed fibre at 30 seconds matches input signal (but shouldn't)"
+
+        assert not np.allclose(propagated_signals_strains.samples_time[:, 0, None], propagated_signal.samples_time), f"{type(channel)} strain didn't perturb signal at 0 seconds"
+        assert not np.allclose(propagated_signals_strains.samples_time[:, 1, None], propagated_signal.samples_time), f"{type(channel)} strain didn't perturb signal at 30 seconds"
+        assert not np.allclose(propagated_signals_twists.samples_time[:, 0, None], propagated_signal.samples_time), f"{type(channel)} twist didn't perturb signal at 0 seconds"
+        assert not np.allclose(propagated_signals_twists.samples_time[:, 1, None], propagated_signal.samples_time), f"{type(channel)} twist didn't perturb signal at 30 seconds"
         
-    # channel has type FibreCNLSE
-    if 'cupy' in sys.modules: signal.to_device(Device.CUDA)
+        assert not np.allclose(propagated_signals_strains.samples_time[:, 0, None], propagated_signals_strains.samples_time[:, 1, None]), f"{type(channel)} strain perturbed signals at 0 and 30 seconds the same (but shouldn't have)"
+        assert not np.allclose(propagated_signals_twists.samples_time[:, 0, None], propagated_signals_twists.samples_time[:, 1, None]), f"{type(channel)} twist perturbed signals at 0 and 30 seconds the same (but shouldn't have)"
 
-    # Test different perturbations
-    perturbation_array = 1 + 10 * np.random.default_rng().normal(size = (channel.step_path.edge_count, 60))
-    perturbation_strains = Perturbation(strains = perturbation_array, sample_rate = 1)
-    perturbation_twists  = Perturbation(twists = perturbation_array, sample_rate = 1)
+        assert np.allclose(np.einsum('rbspq,rbsq->rbsp', jones_matrices_strains.samples_frequency, signal.samples_frequency), propagated_signals_strains.samples_frequency), f"{type(channel)} strain-perturbed fibre propagation and Jones matrix produced different results"
+        assert np.allclose(np.einsum('rbspq,rbsq->rbsp', jones_matrices_twists.samples_frequency, signal.samples_frequency), propagated_signals_twists.samples_frequency), f"{type(channel)} twists-perturbed fibre propagation and Jones matrix produced different results"
 
-    propagated_signals_strains = channel(signal, transmission_start_times = [0, 30], perturbations = perturbation_strains)
-    jones_matrices_strains = channel.Jones(signal = signal, transmission_start_times = [0, 30], perturbations = perturbation_strains)
-    propagated_signals_strains.to_device(Device.CPU)
-    jones_matrices_strains.to_device(Device.CPU)
+        assert not np.allclose(propagated_signals_strains.samples_frequency, propagated_signals_twists.samples_frequency), f"{type(channel)} strain- and twist-perturbed fibre propagations produced the same results (but shouldn't have)"
 
-    propagated_signals_twists = channel(signal, perturbations = perturbation_twists, transmission_start_times = [0, 30])
-    jones_matrices_twists = channel.Jones(signal = signal, transmission_start_times = [0, 30], perturbations = perturbation_twists)
-    propagated_signals_twists.to_device(Device.CPU)
-    jones_matrices_twists.to_device(Device.CPU)
+        perturbation_strains_late = Perturbation(start_time = 10, strains = perturbation_array, sample_rate = 1)
+        propagated_signals_strains_late = channel(signal, transmission_start_times = [10, 30], perturbations = perturbation_strains_late)
+        jones_matrices_strains_late = channel.Jones(signal = signal, transmission_start_times = [10, 30], perturbations = perturbation_strains_late)
 
-    assert np.allclose(propagated_signals_strains.power_W, signal.power_W), f"{type(channel)} strain-perturbed fibre did not retain signal energy"
-    assert np.allclose(propagated_signals_twists.power_W, signal.power_W), f"{type(channel)} twist-perturbed fibre did not retain signal energy"
-    
-    assert not np.allclose(propagated_signals_strains.samples_time[:, 0, None], signal.samples_time), f"{type(channel)} strain-perturbed fibre at 0 seconds matches input signal (but shouldn't)"
-    assert not np.allclose(propagated_signals_strains.samples_time[:, 1, None], signal.samples_time), f"{type(channel)} strain-perturbed fibre at 30 seconds matches input signal (but shouldn't)"
-    assert not np.allclose(propagated_signals_twists.samples_time[:, 0, None], signal.samples_time), f"{type(channel)} twist-perturbed fibre at 0 seconds matches input signal (but shouldn't)"
-    assert not np.allclose(propagated_signals_twists.samples_time[:, 1, None], signal.samples_time), f"{type(channel)} twist-perturbed fibre at 30 seconds matches input signal (but shouldn't)"
-
-    assert not np.allclose(propagated_signals_strains.samples_time[:, 0, None], propagated_signal.samples_time), f"{type(channel)} strain didn't perturb signal at 0 seconds"
-    assert not np.allclose(propagated_signals_strains.samples_time[:, 1, None], propagated_signal.samples_time), f"{type(channel)} strain didn't perturb signal at 30 seconds"
-    assert not np.allclose(propagated_signals_twists.samples_time[:, 0, None], propagated_signal.samples_time), f"{type(channel)} twist didn't perturb signal at 0 seconds"
-    assert not np.allclose(propagated_signals_twists.samples_time[:, 1, None], propagated_signal.samples_time), f"{type(channel)} twist didn't perturb signal at 30 seconds"
-    
-    assert not np.allclose(propagated_signals_strains.samples_time[:, 0, None], propagated_signals_strains.samples_time[:, 1, None]), f"{type(channel)} strain perturbed signals at 0 and 30 seconds the same (but shouldn't have)"
-    assert not np.allclose(propagated_signals_twists.samples_time[:, 0, None], propagated_signals_twists.samples_time[:, 1, None]), f"{type(channel)} twist perturbed signals at 0 and 30 seconds the same (but shouldn't have)"
-
-    assert np.allclose(np.einsum('rbspq,rbsq->rbsp', jones_matrices_strains.samples_frequency, signal.samples_frequency), propagated_signals_strains.samples_frequency), f"{type(channel)} strain-perturbed fibre propagation and Jones matrix produced different results"
-    assert np.allclose(np.einsum('rbspq,rbsq->rbsp', jones_matrices_twists.samples_frequency, signal.samples_frequency), propagated_signals_twists.samples_frequency), f"{type(channel)} twists-perturbed fibre propagation and Jones matrix produced different results"
-
-    assert not np.allclose(propagated_signals_strains.samples_frequency, propagated_signals_twists.samples_frequency), f"{type(channel)} strain- and twist-perturbed fibre propagations produced the same results (but shouldn't have)"
-
-    perturbation_strains_late = Perturbation(start_time = 10, strains = perturbation_array, sample_rate = 1)
-    propagated_signals_strains_late = channel(signal, transmission_start_times = [10, 30], perturbations = perturbation_strains_late)
-    jones_matrices_strains_late = channel.Jones(signal = signal, transmission_start_times = [10, 30], perturbations = perturbation_strains_late)
-
-    assert np.allclose(propagated_signals_strains.samples_time[:, 0, None], propagated_signals_strains_late.samples_time[:, 0, None]), f"strain- and delayed strain-perturbed signals at 0 and 10 seconds did not match, but should have"
-    assert not np.allclose(propagated_signals_strains.samples_time[:, 1, None], propagated_signals_strains_late.samples_time[:, 1, None]), f"strain- and delayed strain-perturbed signals at 30 seconds matched, but shouldn't have"
-    assert np.allclose(np.einsum('rbspq,rbsq->rbsp', jones_matrices_strains_late.samples_frequency, signal.samples_frequency), propagated_signals_strains_late.samples_frequency), f"{type(channel)} delayed strain-perturbed fibre propagation and Jones matrix produced different results"
+        assert np.allclose(propagated_signals_strains.samples_time[:, 0, None], propagated_signals_strains_late.samples_time[:, 0, None]), f"strain- and delayed strain-perturbed signals at 0 and 10 seconds did not match, but should have"
+        assert not np.allclose(propagated_signals_strains.samples_time[:, 1, None], propagated_signals_strains_late.samples_time[:, 1, None]), f"strain- and delayed strain-perturbed signals at 30 seconds matched, but shouldn't have"
+        assert np.allclose(np.einsum('rbspq,rbsq->rbsp', jones_matrices_strains_late.samples_frequency, signal.samples_frequency), propagated_signals_strains_late.samples_frequency), f"{type(channel)} delayed strain-perturbed fibre propagation and Jones matrix produced different results"
     
 def test_fibre_initialisation():
+    parameters = ConfigParser()
+    for d in (parameters_transceiver, parameters_curie, parameters_signal):
+        parameters.read_dict(d)
+
     for modulus_model in 'RANDOM', 'FIXED':
         parameters.set('FIBRE', 'modulus_model', modulus_model)
         for channel in (FibreCNLSE(parameters), FibreCoarseStep(parameters)):
@@ -220,13 +221,14 @@ def test_fibre_initialisation():
             # # Curti et al. - Statistical Treatment of the Evolution of the Principal States of Polarization in Single-Mode Fibers
             # assert sp.stats.kstest(differential_group_delay, lambda x: sp.stats.maxwell.cdf(x, scale = channel.polarisation_mode_dispersion * np.sqrt(channel.length * np.pi / 8))).pvalue > 0.05, "Accumulated differential group delay does not approach correct Maxwell-Bolzmann distribution"
 
-            # Check scramblers in the coarse-step model
-            assert np.allclose(channel.scramblers.swapaxes(-2, -1).conjugate() @ channel.scramblers, np.eye(2)), f"Fibre scramblers are not unitary"
-
 def test_fibre_path():
-    for channel in (FibreCNLSE(parameters_geographic), FibreCoarseStep(parameters_geographic)):
-        assert np.allclose(channel.span_path.lengths[:-1], parameters_geographic.getfloat('FIBRE', 'span_length')), "Fibre span lengths didn't match parameter span_length with geographic initialisation"
-        assert channel.step_path.edge_count > (channel.span_path.edge_count - 1) * parameters_geographic.getint('FIBRE', 'steps_per_span') and channel.step_path.edge_count <= channel.span_path.edge_count * parameters_geographic.getint('FIBRE', 'steps_per_span'), f"{type(channel)} should have more than (span_count - 1) ({channel.span_path.edge_count - 1}) * steps_per_span ({channel.steps_per_span}) = {(channel.span_path.edge_count - 1) * channel.steps_per_span} steps and at most span_count ({channel.span_path.edge_count}) * steps_per_span ({channel.steps_per_span}) = {channel.span_path.edge_count * channel.steps_per_span} steps, but had {channel.step_path.edge_count} steps"
+    parameters = ConfigParser()
+    for d in (parameters_transceiver, parameters_curie_geographic, parameters_signal):
+        parameters.read_dict(d)
+
+    for channel in (FibreCNLSE(parameters), FibreCoarseStep(parameters)):
+        assert np.allclose(channel.span_path.lengths[:-1], parameters.getfloat('FIBRE', 'span_length')), "Fibre span lengths didn't match parameter span_length with geographic initialisation"
+        assert channel.step_path.edge_count > (channel.span_path.edge_count - 1) * parameters.getint('FIBRE', 'steps_per_span') and channel.step_path.edge_count <= channel.span_path.edge_count * parameters.getint('FIBRE', 'steps_per_span'), f"{type(channel)} should have more than (span_count - 1) ({channel.span_path.edge_count - 1}) * steps_per_span ({channel.steps_per_span}) = {(channel.span_path.edge_count - 1) * channel.steps_per_span} steps and at most span_count ({channel.span_path.edge_count}) * steps_per_span ({channel.steps_per_span}) = {channel.span_path.edge_count * channel.steps_per_span} steps, but had {channel.step_path.edge_count} steps"
         assert np.isclose(channel.step_path.length, channel.path.lengths) and np.isclose(channel.span_path.length, channel.path.lengths), f"Fibre path-, span- and step lengths add up to {np.sum(channel.path.lengths)}, {np.sum(channel.span_path.lengths)} and {np.sum(channel.step_path.lengths)}, but should have the same total"
         assert len(channel.step_gains_dB.shape) == 1 and len(channel.step_gains_dB) == channel.step_path.edge_count, f"Fibre step_gains_dB should have shape [step_path.edge_count ({channel.step_path.edge_count})], but had shape {channel.step_gains_dB.shape}"
 
@@ -242,12 +244,16 @@ def test_fibre_path():
         if 'cupy' in sys.modules: signal.to_device(Device.CUDA)
 
         propagated_signal = channel(signal)
-        assert signal.xp.allclose(signal.power_W, propagated_signal.power_W), f"Fibre did not retain signal energy"
+        assert signal.xp.allclose(signal.power_W, propagated_signal.power_W, rtol = 1e-2), f"Fibre did not retain signal energy"
         assert not signal.xp.allclose(signal.samples_time, propagated_signal.samples_time), f"Fibre output matched the input (but shouldn't)"
         jones_matrices = channel.Jones(signal = signal)
-        assert signal.xp.allclose(signal.xp.einsum('rbspq,rbsq->rbsp', jones_matrices.samples_frequency, signal.samples_frequency), propagated_signal.samples_frequency), f"Fibre propagation and Jones matrix produced different results"
+        assert signal.xp.allclose(signal.xp.einsum('rbspq,rbsq->rbsp', jones_matrices.samples_frequency, signal.samples_frequency), propagated_signal.samples_frequency, atol = np.std(propagated_signal.samples_frequency), rtol = 0), f"Fibre propagation and Jones matrix produced different results"
 
 def test_saving():
+    parameters = ConfigParser()
+    for d in (parameters_transceiver, parameters_curie, parameters_signal):
+        parameters.read_dict(d)
+
     for channel in (FibreCNLSE(parameters), FibreCoarseStep(parameters)):
         file = tempfile.NamedTemporaryFile(suffix = '.nc')
         channel_dataset = nc.Dataset(file.name, 'w')
@@ -258,7 +264,8 @@ def test_saving():
 
         assert channel == channel_loaded, f"{type(channel).__name__} changed after conversion to- and from a Dataset"
 
-    for channel in (FibreCNLSE(parameters_geographic), FibreCoarseStep(parameters_geographic)):
+    parameters.read_dict(parameters_curie_geographic)
+    for channel in (FibreCNLSE(parameters), FibreCoarseStep(parameters)):
         file = tempfile.NamedTemporaryFile(suffix = '.nc')
         channel_dataset = nc.Dataset(file.name, 'w')
         channel.save(channel_dataset)

@@ -5,12 +5,13 @@ A toolbox to simulate submarine optical fibre propagation using the earthquake-p
 Earthquake seismograms are obtained through HTTP request to the [Syngine](https://ds.iris.edu/ds/products/syngine/) web service [\[1\]](#1).
 Resulting fibre strain is modelled as a change in the birefringence, like in [\[2,](#2)[3\]](#3).
 This repository is the implementation of [\[4\]](#4).
+For the implementation of [\[5\]](#5), switch to the `ECOC' branch.
 
 
 ## Directory structure
 - `src`: the toolbox source files.
 - `scripts`: scripts that reproduce the results from [\[4\]](#4).
-- `config`: model parameters to pass to the scripts. The currently included configs reproduce the situation from [\[5\]](#5).
+- `config`: model parameters to pass to the scripts. The currently included configs reproduce the situation from [\[6\]](#6).
 - `tests`: unittests that were used to test correctness of the toolbox.
 
 
@@ -38,29 +39,42 @@ To run the included scripts and unittests, first clone the repository to your lo
 Then, open a terminal in the repository root.
 Make sure you have installed the `testing` version of the toolbox (see [Installation](#installation)).
 
-To reproduce the results from [\[4\]](#4) (simulating the situation from [\[5\]](#5)):  
+To reproduce the results from Figures 3b, 3c, 3d, 3e and 4b from [\[4\]](#4) on CPU (simulating the situation from [\[6\]](#6)):  
 ```bat
-python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca.ini config/fibre_curie.ini config/signal_continuous.ini config/transceiver_curie.ini --out results --make-out --alpha 1.5
-```
-For a description of all flags, run `python scripts/demo_end_to_end.py --help`. This includes options for e.g. GPU acceleration or saving perturbations to disk.
+python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_measured_pressure.ini config/fibre_curie_fine.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig3b --make-out --seismograms results/seismograms.nc --make-seismograms --strains-pressure results/Fig3b/strains_pressure.nc --make-strains-pressure --pressure-multiplier 1.5
 
-To run unittests:  
+python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_analytical_pressure.ini config/fibre_curie_fine.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig3c --make-out --seismograms results/seismograms.nc --make-seismograms --strains-pressure results/Fig3c/strains_pressure.nc --make-strains-pressure --pressure-multiplier 0.25
+
+python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_pulling.ini config/fibre_curie_fine.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig3d --make-out --seismograms results/seismograms.nc --make-seismograms --strains-friction results/Fig3d/strains_friction.nc --make-strains-friction --friction-multiplier 470
+
+python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_analytical_pressure_pulling.ini config/fibre_curie_fine.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig3e --make-out --seismograms results/seismograms.nc --make-seismograms --strains-pressure results/Fig3e/strains_pressure.nc --make-strains-pressure --strains-friction results/Fig3e/strains_friction.nc --make-strains-friction --friction-multiplier 360 --pressure-multiplier 0.25
+
+python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_analytical_pressure_pulling.ini config/fibre_curie_coarse.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig4b --make-out --seismograms results/seismograms.nc --make-seismograms --strains-pressure results/Fig3e/strains_pressure.nc --make-strains-pressure --strains-friction results/Fig3e/strains_friction.nc --make-strains-friction --friction-multiplier 3600 --pressure-multiplier 2.5
+```
+If you want to run on GPU instead, add the `--GPU {GPU index}` flag, replacing `{GPU index}` with the index of the CUDA-enabled GPU you want to use.
+Note that this only works if you installed the CUDA-enabled version of QuakeFibre (see [Installation](#installation)).
+For a description of all flags, run `python scripts/demo_end_to_end.py --help`. This includes options for e.g. saving fibre realisations to disk, logging, and compression.
+
+Running any of the above commands generates a NetCDF4 (.nc) file with the fibre output signal in Jones space.
+These results can be visualised as a spectrogram and compared to the result from [\[6\]](#6) using the `scripts/demo_end_to_end_visualisation.ipynb` notebook.
+
+Finally, if you want to run the unittests:  
 ```bat
 pytest tests
 ```
 
 ## Usage
-Take a look at the `scripts` folder for a demonstration.  
-Or, check out this simple example (Note that this example is slow and heavy on system RAM; write your own `config`s or check out the `scripts` for optimised examples):
+Take a look at `scripts/demo_end_to_end.py` for a demonstration.
+Or, check out this simple example (Note that this example is slow and heavy on system RAM; write your own `config`s or check out the mentioned script for optimised examples):
 ```python
 from configparser import ConfigParser
-from quakefibre import FibreCNLSE, Transceiver, EarthquakeSubmarine
+from quakefibre import FibreCNLSE, Transceiver, Earthquake
 
 # Load predefined parameters describing a fibre, earthquake, and transceiver
 parameters = ConfigParser()
 parameters.read([
-        'config/earthquake_oaxaca.ini',
-        'config/fibre_curie.ini',
+        'config/earthquake_oaxaca_measured_pressure.ini',
+        'config/fibre_curie_fine.ini',
         'config/signal_continuous.ini',
         'config/transceiver_curie.ini'
     ])
@@ -75,26 +89,48 @@ transmitted_signal = transceiver.transmit_continuous(
 
 # Create an optical fibre model and earthquake
 fibre = FibreCNLSE(parameters)
-earthquake = EarthquakeSubmarine(parameters)
+earthquake = Earthquake(parameters, False, True)
 
 # Obtain fibre strain and propagate the signal
-earthquake_perturbation = earthquake(fibre.step_path)
-received_signal = fibre(transmitted_signal, perturbations = earthquake_perturbation)
+seismograms = earthquake.request_local_seismograms(
+        fibre.step_path,
+        parameters.getint('EARTHQUAKE', 'duration'),
+        parameters.getint('EARTHQUAKE', 'request_batch_size'),
+        parameters.getint('EARTHQUAKE', 'worker_count'),
+        parameters.getfloat('EARTHQUAKE', 'request_delay')
+    )
+
+perturbation = earthquake.request_perturbation(fibre.step_path, local_seismograms = seismograms)
+
+received_signal = fibre.propagate(transmitted_signal, perturbations = perturbation)
 ```
 
 
 ## Citation
-If you use this work, please cite [\[4\]](#4):
+If you use this work, please cite [\[4\]](#4) and [\[5\]](#5):
 ```bibtex
+@article{Butler:submitted:modeling_earthquake_fibers,
+    author={Butler, Rick Maarten and N\'u\~nez-Kasaneva, Jos\'e and Liga, Gabriele and Karlsson, Magnus and Alvarado, Alex and H\"ager, Christian},
+    title={End-to-End Modeling of Earthquake-Induced Polarization Perturbations in Submarine Optical Fibers},
+    journal={},
+    volume={},
+    number={},
+    year={Submitted},
+    month={},
+    pages={},
+    publisher={},
+    doi={}
+}
+
 @inproceedings{Butler:Sep26:modelling_earthquake_fibres,
     author={Butler, Rick Maarten and N\'u\~nez-Kasaneva, Jos\'e and Liga, Gabriele and Karlsson, Magnus and Alvarado, Alex and H\"ager, Christian},
     title={End-to-End Modelling of Earthquake-Induced Polarisation Perturbations in Submarine Optical Fibres},
     booktitle={European Conference on Optical Communication},
     year={2026},
     month={09},
-    pages={},
-    publisher={},
-    doi={}
+    pages={Tu1\_I1},
+    publisher={Optica Publishing Group},
+    doi={10.1364/ECEOC.2026.Tu1_I1}
 }
 ```
 
@@ -126,11 +162,16 @@ DOI: [10.3390/s24103041](https://doi.org/10.3390/s24103041)
 
 <a name="4">\[4\]</a>
 R. M. Butler, J. Núñez-Kasaneva, *et al.*,
+"End-to-End Modeling of Earthquake-Induced Polarization Perturbations in Submarine Optical Fibers,"
+*Submitted*.
+
+<a name="5">\[5\]</a>
+R. M. Butler, J. Núñez-Kasaneva, *et al.*,
 "End-to-End Modelling of Earthquake-Induced Polarisation Perturbations in Submarine Optical Fibres,"
 *European Conference on Optical Communication*,
 Sep. 2026.
 
-<a name="5">\[5\]</a>
+<a name="6">\[6\]</a>
 Z. Zhan, M. Cantono *et al.*,
 "Optical polarization-based seismic and water wave sensing on transoceanic cables,"
 *Science*,

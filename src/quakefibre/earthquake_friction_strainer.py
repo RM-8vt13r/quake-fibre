@@ -121,7 +121,7 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
                 projected_seismogram_initial: Signal = None,
                 # fibre_displacements_initial: Signal = None
                 fibre_state_initial: Signal = None
-            ) -> Signal:
+            ) -> (Signal, Signal):
         """
         Given the axial ground displacements (projected seismograms) and fibre displacements at the current step, and fibre displacements at the previous step, compute the fibre displacements at the next step.
 
@@ -129,13 +129,11 @@ class EarthquakeFrictionStrainer(EarthquakeParameters):
         - path [Path]: Fibre path with C vertices
         - projected_seismograms [Signal]: Signal containing axial ground displacements in m projected onto the fibre path, shape [C, T, 1].
         - projected_seismogram_initial [Signal]: Signal containing the axial ground displacements in m before the Winkler simulation, shape [C, 1, 1]. Leave None to initialise with zeroes.
-        - fibre_state_initial [np.ndarray]: the axial fibre displacements in m, velocities in m/s and accelerations in m/s^2 at the start of the Winkler simulation, shape [C, 1, D = 4] where D contains total displacement, plastic displacement, velocity and acceleration. Leave None to initialise fibre state with zeroes.
+        - fibre_state_initial [Signal]: the axial fibre displacement, velocity and acceleration in m, m/s and m/s^2 at the start of the Winkler simulation, shape [C, 1, D = 4] where D contains total displacement, plastic displacement, velocity and acceleration. Leave None to initialise fibre state with zeroes.
 
         Outputs:
         - [Signal] fibre displacements at every time step in projected_seismograms, shape [C, T, 2], where the last dimension indexes total (0) and plastic (1) displacements. The first time step has zeroes if fibre_displacements_initial was None, and otherwise it has the last fibre_displacements_initial row element in T'.
-        - [np.ndarray] fibre displacements after the Winkler simulation in m, to be used as fibre_displacements_initial for a subsequent call to this method.
-        - [np.ndarray] fibre velocities after the Winkler simulation in m/s, to be used as fibre_velocities_initial for a subsequent call to this method.
-        - [np.ndarray] fibre accelerations after the Winkler simulation in m/s^2, to be used as fibre_accelerations_initial for a subsequent call to this method.
+        - [Signal] fibre displacement, velocity and acceleration after the Winkler simulation in m, m/s and m/s^2, to be used as fibre_state_initial for a subsequent call to this method.
         """
         assert self.winkler_time_step <= projected_seismograms.sample_time, f"self.winkler_time_step ({self.winkler_time_step}) must be smaller than seismograms sample time ({projected_seismograms.sample_time})"
         assert np.any(np.isclose(projected_seismograms.sample_time % self.winkler_time_step, (0, self.winkler_time_step))), f"projected_seismograms.sample_time ({projected_seismograms.sample_time}) must be divisible by winkler_time_step ({self.winkler_time_step})"

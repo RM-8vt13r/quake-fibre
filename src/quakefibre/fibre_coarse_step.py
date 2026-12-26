@@ -27,7 +27,9 @@ class FibreCoarseStep(Fibre):
         Initialise fixed differential group delays for the coarse-step method.
         """
         self.differential_group_delays = np.tile(
-            self.polarisation_mode_dispersion * np.sqrt(3 * np.pi * self.step_path.lengths / 8)[:, None], # Czegledi et al. (2016): Polarization-Mode Dispersion Aware Digital Backpropagation, Prola et al. (1997): PMD Emulators and Signal Distortion in 2.48-Gb/s IM-DD Lightwave Systems
+            # self.polarisation_mode_dispersion * np.sqrt(3 * np.pi * self.step_path.lengths / 8)[:, None], # Czegledi et al. (2016): Polarization-Mode Dispersion Aware Digital Backpropagation, Prola et al. (1997): PMD Emulators and Signal Distortion in 2.48-Gb/s IM-DD Lightwave Systems
+            # (1, self.realisation_count)
+            self.polarisation_mode_dispersion * np.sqrt(np.pi * self.step_path.lengths / 8)[:, None], # Czegledi et al. (2016): Polarization-Mode Dispersion Aware Digital Backpropagation, Prola et al. (1997): PMD Emulators and Signal Distortion in 2.48-Gb/s IM-DD Lightwave Systems
             (1, self.realisation_count)
         )
         self._init_scramblers()

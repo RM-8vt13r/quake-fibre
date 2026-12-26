@@ -92,8 +92,8 @@ class Fibre(ABC):
         try:
             self._noise_figure_dB          = parameters.getfloat('FIBRE', 'noise_figure')
         except:
-            parameters.get('FIBRE', 'noise_figure').lower() == 'none', f"noise_figure must be a float or 'None', but was {parameters.get('FIBRE', 'noise_figure')}"
-            self._noise_figure_dB = None
+            assert parameters.get('FIBRE', 'noise_figure').lower() == 'none', f"noise_figure must be a float or 'None', but was {parameters.get('FIBRE', 'noise_figure')}"
+            self._noise_figure_dB          = None
         self._polarisation_mode_dispersion = parameters.getfloat('FIBRE', 'polarisation_mode_dispersion')
         self._realisation_count            = int(parameters.getfloat('FIBRE', 'realisation_count'))
         self._photoelasticity              = parameters.getfloat('FIBRE', 'photoelasticity')
@@ -116,11 +116,8 @@ class Fibre(ABC):
             ):
             assert getattr(self, field) > 0, f"{field} must be >0, but was {field}"
             
-        for field in (
-                '_attenuation_dB',
-                '_noise_figure_dB',
-            ):
-            assert getattr(self, field) >= 0, f"{field} must be >=0, but was {field}"      
+        assert self._attenuation_dB >= 0, f"attenuation_dB must be >= 0, but was {self._attenuation_dB}"
+        assert self._noise_figure_dB is None or self._noise_figure_dB >= 0, f"noise_figure_dB must be None or >= 0, but was {self._noise_figure_dB}"
         
         if 'path_coordinates' in parameters['FIBRE']:
             self._path = Path(
@@ -646,7 +643,7 @@ class Fibre(ABC):
                 perturbing_rotation_matrix = signal.xp.where(
                         perturbation_sample_mask,
                         rotation_matrix(perturbation.twists[step_index, perturbation_sample_indices]),
-                        signal.xp.eye(2, dtype = float)[None, None]
+                        signal.xp.eye(2, dtype = float)[None]
                     )[None]
 
                 major_rotation_matrix = signal.xp.einsum( # [R, 1, 2, 2] @ [1, B, 2, 2] = [R, B, 2, 2]
@@ -705,17 +702,16 @@ class Fibre(ABC):
     def _apply_gain(self, signal, gain_linear, noise_figure_linear):
         if gain_linear != 1:
             signal.samples = signal.samples * gain_linear
-
-        if noise_figure_linear is not None:
-            noise_power_per_channel = noise_figure_linear * gain_linear * sp.constants.Planck * signal.carrier_frequency * signal.bandwidth / 2 / 2 # /2 to divide over polarisations, /2 to spread over perpendicular phases. Don't scale by sqrt(sample_count), because the fourier transforms used internally in Signal are orthonormal
-            # noise_power_per_channel = (noise_figure_linear * gain_linear - 1) * sp.constants.Planck * signal.carrier_frequency * signal.bandwidth / 2 / 2
-            
-            if signal.xp == np:
-                amplified_spontaneous_emission = np.sqrt(noise_power_per_channel) * (np.random.default_rng().normal(size = signal.shape) + 1j * np.random.default_rng().normal(size = signal.shape))
-            else:
-                amplified_spontaneous_emission = cp.sqrt(noise_power_per_channel) * (cp.random.normal(size = signal.shape) + 1j * cp.random.normal(size = signal.shape))
-    
-            signal.samples += amplified_spontaneous_emission
+            if noise_figure_linear is not None:
+                noise_power_per_channel = noise_figure_linear * (gain_linear ** 2) * sp.constants.Planck * signal.carrier_frequency * signal.bandwidth / 2 / 2 # /2 to divide over polarisations, /2 to spread over perpendicular phases. Don't scale by sqrt(sample_count), because the fourier transforms used internally in Signal are orthonormal. Square gain_linear, as gain_linear is amplitude gain and we need power gain
+                # noise_power_per_channel = (noise_figure_linear * gain_linear - 1) * sp.constants.Planck * signal.carrier_frequency * signal.bandwidth / 2 / 2
+                
+                if signal.xp == np:
+                    amplified_spontaneous_emission = np.sqrt(noise_power_per_channel) * (np.random.default_rng().normal(size = signal.shape) + 1j * np.random.default_rng().normal(size = signal.shape))
+                else:
+                    amplified_spontaneous_emission = cp.sqrt(noise_power_per_channel) * (cp.random.normal(size = signal.shape) + 1j * cp.random.normal(size = signal.shape))
+        
+                signal.samples += amplified_spontaneous_emission
 
         return signal
 
@@ -768,10 +764,13 @@ class Fibre(ABC):
         write_variable(dataset, 'differential_phase_shifts', self.differential_phase_shifts, {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start})
         write_variable(dataset, 'major_angles', self.major_angles, {Dimension.STEPS.name: step_start, Dimension.REALISATIONS.name: realisation_start})
         create_attributes(dataset,
-            ('correlation_length', 'beat_length', 'steps_per_span', 'chromatic_dispersion', 'nonlinearity', 'attenuation', 'noise_figure', 'polarisation_mode_dispersion', 'realisation_count', 'photoelasticity', 'modulus_model', 'span_count', 'span_length'),
-            (self.correlation_length, self.beat_length, self.steps_per_span, self.chromatic_dispersion, self.nonlinearity, self.attenuation_dB, self.noise_figure_dB, self.polarisation_mode_dispersion, self.realisation_count, self.photoelasticity, self.modulus_model.name, self.span_path.edge_count, self._span_length),
+            ('correlation_length', 'beat_length', 'steps_per_span', 'chromatic_dispersion', 'nonlinearity', 'attenuation', 'polarisation_mode_dispersion', 'realisation_count', 'photoelasticity', 'modulus_model', 'span_count', 'span_length'),
+            (self.correlation_length, self.beat_length, self.steps_per_span, self.chromatic_dispersion, self.nonlinearity, self.attenuation_dB, self.polarisation_mode_dispersion, self.realisation_count, self.photoelasticity, self.modulus_model.name, self.span_path.edge_count, self._span_length),
             allow_attribute_overwrite
         )
+        if self.noise_figure_dB is not None:
+            create_attributes(dataset, ('noise_figure',), (self.noise_figure_dB,))
+
         dataset.sync()
 
         return dataset
@@ -798,6 +797,9 @@ class Fibre(ABC):
 
         for attribute_key in dataset.ncattrs():
             parameters.set('FIBRE', attribute_key, str(dataset.getncattr(attribute_key)))
+
+        if 'noise_figure' not in parameters['FIBRE']:
+            parameters.set('FIBRE', 'noise_figure', 'None')
 
         if 'path' in dataset.groups:
             path = Path.load(dataset.groups['path'])

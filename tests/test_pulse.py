@@ -26,9 +26,7 @@ def test_normalisation():
     assert np.isclose(np.sum(np.abs(sinc_frequency) ** 2) * np.diff(frequency)[0], 1, rtol = 0, atol = 0.1) ,f"Sinc pulse did not have unit energy in the frequency domain"
 
     pulse = RootRaisedCosine(symbol_rate, 0)
-    # rrcos_t = p.pulse_t(t)
     rrcos_frequency = pulse.pulse_frequency(frequency)
-    # assert np.allclose(sinc_t, rrcos_t), f"0-rolloff RRCOS pulse did not match sinc pulse in the time domain"
     assert np.allclose(sinc_frequency, rrcos_frequency), f"0-rolloff RRCOS pulse did not match sinc pulse in the frequency domain"
 
     pulse = RootRaisedCosine(symbol_rate, 0.5)

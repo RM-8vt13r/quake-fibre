@@ -197,10 +197,13 @@ class Path:
         else:
             if isinstance(index, (int, np.integer)):
                 edge_index = slice(index, index + 1, 1)
+            
+            else:
+                edge_index = slice(index.start, index.stop, index.step)
 
             return Path(
                     lengths = self.lengths[edge_index],
-                    start_position = self.positions[edge_index[0]]
+                    start_position = self.positions[edge_index.start]
                 )
 
     def __len__(self):
