@@ -25,7 +25,7 @@ This repository is the implementation of [\[4\]](#4).
      `conda activate quakefibre`.
 6. Install quakefibre:  
       ```bat
-      pip install "quakefibre @ git+https://github.com/RM-8vt13r/quake-fibre.git"
+      pip install "quakefibre @ git+https://github.com/RM-8vt13r/quake-fibre.git@ECOC"
       ```
       On a system with a compatible [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) installation: `quakefibre[cuda..x]`, replacing `..` with `11`, `12` or `13`.  
       On a system without a compatible CUDA installation, but with a CUDA-enabled GPU: `quakefibre[cuda..x-local]`.  
@@ -92,9 +92,9 @@ If you use this work, please cite [\[4\]](#4):
     booktitle={European Conference on Optical Communication},
     year={2026},
     month={09},
-    pages={},
-    publisher={},
-    doi={}
+    pages={Tu1\_I1},
+    publisher={Optica Publishing Group},
+    doi={10.1364/ECEOC.2026.Tu1_I1}
 }
 ```
 
@@ -128,7 +128,9 @@ DOI: [10.3390/s24103041](https://doi.org/10.3390/s24103041)
 R. M. Butler, J. Núñez-Kasaneva, *et al.*,
 "End-to-End Modelling of Earthquake-Induced Polarisation Perturbations in Submarine Optical Fibres,"
 *European Conference on Optical Communication*,
+pp. Tu1_I1,
 Sep. 2026.
+DOI: [10.1364/ECEOC.2026.Tu1_I1](https://doi.org/10.1364/ECEOC.2026.Tu1_I1)
 
 <a name="5">\[5\]</a>
 Z. Zhan, M. Cantono *et al.*,
