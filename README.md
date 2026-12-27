@@ -5,7 +5,7 @@ A toolbox to simulate submarine optical fibre propagation using the earthquake-p
 Earthquake seismograms are obtained through HTTP request to the [Syngine](https://ds.iris.edu/ds/products/syngine/) web service [\[1\]](#1).
 Resulting fibre strain is modelled as a change in the birefringence, like in [\[2,](#2)[3\]](#3).
 This repository is the implementation of [\[4\]](#4).
-For the implementation of [\[5\]](#5), switch to the `ECOC' branch.
+For the implementation of [\[5\]](#5), switch to the `ECOC` branch.
 
 
 ## Directory structure
@@ -169,7 +169,9 @@ R. M. Butler, J. Núñez-Kasaneva, *et al.*,
 R. M. Butler, J. Núñez-Kasaneva, *et al.*,
 "End-to-End Modelling of Earthquake-Induced Polarisation Perturbations in Submarine Optical Fibres,"
 *European Conference on Optical Communication*,
+pp. Tu1_I1,
 Sep. 2026.
+DOI: [10.1364/ECEOC.2026.Tu1_I1](https://doi.org/10.1364/ECEOC.2026.Tu1_I1)
 
 <a name="6">\[6\]</a>
 Z. Zhan, M. Cantono *et al.*,
