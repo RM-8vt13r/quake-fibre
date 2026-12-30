@@ -42,13 +42,17 @@ Make sure you have installed the `testing` version of the toolbox (see [Installa
 To reproduce the results from Figures 3b, 3c, 3d, 3e and 4b from [\[4\]](#4) on CPU (simulating the situation from [\[6\]](#6)):  
 ```bat
 python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_measured_pressure.ini config/fibre_curie_fine.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig3b --make-out --seismograms results/seismograms.nc --make-seismograms --strains-pressure results/Fig3b/strains_pressure.nc --make-strains-pressure --pressure-multiplier 1.5
-
+```
+```bat
 python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_analytical_pressure.ini config/fibre_curie_fine.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig3c --make-out --seismograms results/seismograms.nc --make-seismograms --strains-pressure results/Fig3c/strains_pressure.nc --make-strains-pressure --pressure-multiplier 0.25
-
+```
+```bat
 python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_pulling.ini config/fibre_curie_fine.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig3d --make-out --seismograms results/seismograms.nc --make-seismograms --strains-friction results/Fig3d/strains_friction.nc --make-strains-friction --friction-multiplier 470
-
+```
+```bat
 python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_analytical_pressure_pulling.ini config/fibre_curie_fine.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig3e --make-out --seismograms results/seismograms.nc --make-seismograms --strains-pressure results/Fig3e/strains_pressure.nc --make-strains-pressure --strains-friction results/Fig3e/strains_friction.nc --make-strains-friction --friction-multiplier 360 --pressure-multiplier 0.25
-
+```
+```bat
 python scripts/demo_end_to_end.py --configs config/earthquake_oaxaca_analytical_pressure_pulling.ini config/fibre_curie_coarse.ini config/signal_continuous.ini config/transceiver_curie.ini --out results/Fig4b --make-out --seismograms results/seismograms.nc --make-seismograms --strains-pressure results/Fig3e/strains_pressure.nc --make-strains-pressure --strains-friction results/Fig3e/strains_friction.nc --make-strains-friction --friction-multiplier 2880 --pressure-multiplier 2
 ```
 If you want to run on GPU instead, add the `--GPU {GPU index}` flag, replacing `{GPU index}` with the index of the CUDA-enabled GPU you want to use.
